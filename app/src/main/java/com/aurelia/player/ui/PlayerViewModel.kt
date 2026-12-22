@@ -90,6 +90,9 @@ class PlayerViewModel @Inject constructor(
     val glassProfile = settingsStore.glassProfile.stateIn(viewModelScope, SharingStarted.Eagerly, GlassProfile.MAXIMUM)
     val geminiApiKey = settingsStore.geminiApiKey.stateIn(viewModelScope, SharingStarted.Eagerly, "")
     val geminiModel = settingsStore.geminiModel.stateIn(viewModelScope, SharingStarted.Eagerly, "gemini-2.5-flash")
+    val crossfadeSeconds: StateFlow<Int> = settingsStore.crossfadeSeconds.stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+    val replayGainEnabled: StateFlow<Boolean> = settingsStore.replayGainEnabled.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    val replayGainPreampDb: StateFlow<Float> = settingsStore.replayGainPreampDb.stateIn(viewModelScope, SharingStarted.Eagerly, 0f)
     val reducedMotion = settingsStore.reducedMotion.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     val dspCaps = dspController.caps
@@ -189,7 +192,9 @@ class PlayerViewModel @Inject constructor(
                     if (mc.isPlaying || _positionMs.value != mc.currentPosition) {
                         val pos = mc.currentPosition.coerceAtLeast(0L)
                         _positionMs.value = pos
-                        _durationMs.value = mc.duration.coerceAtLeast(0L)
+                        val dur = mc.duration.coerceAtLeast(0L)
+                        _durationMs.value = dur
+                        applyPlaybackGain(mc, pos, dur)
 
                         // Update widget + notification with live synced lyric line
                         val lines = _lyricsLines.value
@@ -353,6 +358,60 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun updateEq(eq: EqSettings) = dspController.applyEq(eq)
+    fun setCrossfadeSeconds(seconds: Int) {
+        viewModelScope.launch { settingsStore.setCrossfadeSeconds(seconds) }
+    }
+
+    fun setReplayGainEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsStore.setReplayGainEnabled(enabled)
+            controller?.let { applyPlaybackGain(it, it.currentPosition, it.duration) }
+        }
+    }
+
+    fun setReplayGainPreampDb(db: Float) {
+        viewModelScope.launch {
+            settingsStore.setReplayGainPreampDb(db)
+            controller?.let { applyPlaybackGain(it, it.currentPosition, it.duration) }
+        }
+    }
+
+    private fun computeReplayGainFactor(): Float {
+        if (!replayGainEnabled.value) return 1.0f
+        val baseDb = -2.0f + replayGainPreampDb.value
+        return (10.0.pow(baseDb / 20.0)).toFloat().coerceIn(0.2f, 1.0f)
+    }
+
+    private fun applyPlaybackGain(mc: MediaController, posMs: Long, durMs: Long) {
+        val baseGain = computeReplayGainFactor()
+        val xfMs = crossfadeSeconds.value * 1000L
+        val xfFactor = if (xfMs > 0L && durMs > xfMs * 2L) {
+            when {
+                posMs < xfMs -> (posMs.toFloat() / xfMs.toFloat()).coerceIn(0.08f, 1f)
+                durMs - posMs < xfMs -> ((durMs - posMs).toFloat() / xfMs.toFloat()).coerceIn(0.08f, 1f)
+                else -> 1f
+            }
+        } else 1f
+        runCatching { mc.volume = (baseGain * xfFactor).coerceIn(0.05f, 1f) }
+    }
+
+    fun moveQueueItem(fromIndex: Int, toIndex: Int) {
+        val currentList = _queue.value.toMutableList()
+        if (fromIndex !in currentList.indices || toIndex !in currentList.indices || fromIndex == toIndex) return
+        val item = currentList.removeAt(fromIndex)
+        currentList.add(toIndex, item)
+        _queue.value = currentList
+        runCatching { controller?.moveMediaItem(fromIndex, toIndex) }
+    }
+
+    fun removeFromQueue(index: Int) {
+        val currentList = _queue.value.toMutableList()
+        if (index !in currentList.indices) return
+        currentList.removeAt(index)
+        _queue.value = currentList
+        runCatching { controller?.removeMediaItem(index) }
+    }
+
     fun setGlassProfile(profile: GlassProfile) = viewModelScope.launch { settingsStore.setGlassProfile(profile) }
 
     fun saveGeminiConfig(key: String, model: String) {

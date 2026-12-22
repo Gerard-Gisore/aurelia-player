@@ -21,6 +21,9 @@ class SettingsStore @Inject constructor(@ApplicationContext private val context:
         val LAST_TRACK_ID = longPreferencesKey("last_track_id")
         val REDUCED_MOTION = booleanPreferencesKey("reduced_motion")
         val HIGH_CONTRAST = booleanPreferencesKey("high_contrast")
+        val CROSSFADE_SECONDS = intPreferencesKey("crossfade_seconds")
+        val REPLAYGAIN_ENABLED = booleanPreferencesKey("replaygain_enabled")
+        val REPLAYGAIN_PREAMP_DB = floatPreferencesKey("replaygain_preamp_db")
     }
 
     val glassProfile: Flow<GlassProfile> = context.dataStore.data.map { prefs ->
@@ -35,6 +38,9 @@ class SettingsStore @Inject constructor(@ApplicationContext private val context:
     val reducedMotion: Flow<Boolean> = context.dataStore.data.map { it[Keys.REDUCED_MOTION] ?: false }
     val highContrast: Flow<Boolean> = context.dataStore.data.map { it[Keys.HIGH_CONTRAST] ?: false }
     val lastTrackId: Flow<Long> = context.dataStore.data.map { it[Keys.LAST_TRACK_ID] ?: -1L }
+    val crossfadeSeconds: Flow<Int> = context.dataStore.data.map { (it[Keys.CROSSFADE_SECONDS] ?: 0).coerceIn(0, 12) }
+    val replayGainEnabled: Flow<Boolean> = context.dataStore.data.map { it[Keys.REPLAYGAIN_ENABLED] ?: false }
+    val replayGainPreampDb: Flow<Float> = context.dataStore.data.map { (it[Keys.REPLAYGAIN_PREAMP_DB] ?: 0f).coerceIn(-6f, 6f) }
 
     suspend fun setGlassProfile(profile: GlassProfile) {
         context.dataStore.edit { it[Keys.GLASS_PROFILE] = profile.name }
@@ -61,5 +67,17 @@ class SettingsStore @Inject constructor(@ApplicationContext private val context:
 
     suspend fun setLastTrackId(id: Long) {
         context.dataStore.edit { it[Keys.LAST_TRACK_ID] = id }
+    }
+
+    suspend fun setCrossfadeSeconds(seconds: Int) {
+        context.dataStore.edit { it[Keys.CROSSFADE_SECONDS] = seconds.coerceIn(0, 12) }
+    }
+
+    suspend fun setReplayGainEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.REPLAYGAIN_ENABLED] = enabled }
+    }
+
+    suspend fun setReplayGainPreampDb(db: Float) {
+        context.dataStore.edit { it[Keys.REPLAYGAIN_PREAMP_DB] = db.coerceIn(-6f, 6f) }
     }
 }

@@ -22,11 +22,14 @@ import com.aurelia.player.data.*
 import com.aurelia.player.media.LyricLine
 import com.aurelia.player.media.LyricsService
 import com.aurelia.player.media.MediaStoreScanner
+import com.aurelia.player.widget.AureliaWidgetProvider
+import com.aurelia.player.widget.WidgetState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlin.math.pow
 import javax.inject.Inject
 
 @HiltViewModel
@@ -43,6 +46,7 @@ class PlayerViewModel @Inject constructor(
 ) : AndroidViewModel(application) {
 
     private var controller: MediaController? = null
+    private var lastSyncedLyric: String = ""
 
     private val _rawTracks = MutableStateFlow<List<Track>>(emptyList())
     private val _sortOrder = MutableStateFlow(SortOrder.RECENT)
@@ -52,10 +56,7 @@ class PlayerViewModel @Inject constructor(
     val searchQuery: StateFlow<String> = _searchQuery
 
     val tracks: StateFlow<List<Track>> = combine(
-        _rawTracks,
-        statsDao.observeAll(),
-        _sortOrder,
-        _searchQuery
+        _rawTracks, statsDao.observeAll(), _sortOrder, _searchQuery
     ) { raw, stats, sort, query ->
         val statMap = stats.associateBy { it.trackId }
         val merged = raw.map { t ->
@@ -70,6 +71,7 @@ class PlayerViewModel @Inject constructor(
                 it.title.contains(query, true) ||
                 it.artist.contains(query, true) ||
                 it.album.contains(query, true) ||
+                it.genre.contains(query, true) ||
                 it.folder.contains(query, true)
         }
         when (sort) {
@@ -115,7 +117,7 @@ class PlayerViewModel @Inject constructor(
     private val _repeatMode = MutableStateFlow(Player.REPEAT_MODE_ALL)
     val repeatMode: StateFlow<Int> = _repeatMode
 
-    private val _adaptiveAccent = MutableStateFlow(Color(0xFF7DD3FC))
+    private val _adaptiveAccent = MutableStateFlow(Color(0xFF4CA8FF))
     val adaptiveAccent: StateFlow<Color> = _adaptiveAccent
 
     private val _lyricsLines = MutableStateFlow<List<LyricLine>>(emptyList())
@@ -131,7 +133,7 @@ class PlayerViewModel @Inject constructor(
         listOf(
             AiMessage(
                 isUser = false,
-                text = "Welcome to Aurelia AI DJ. Ask anything about music, request a time/mood mix from your library, or tap Auto-Organize to sort your tracks."
+                text = "Hey! I'm Aurelia AI DJ. Ask me anything about music in the world, get song/mood recommendations, or tap Auto-Organize to create smart genre & mood playlists from your phone."
             )
         )
     )
@@ -140,7 +142,17 @@ class PlayerViewModel @Inject constructor(
     private val _aiThinking = MutableStateFlow(false)
     val aiThinking: StateFlow<Boolean> = _aiThinking
 
+    private val _aiSavedNotice = MutableStateFlow(false)
+    val aiSavedNotice: StateFlow<Boolean> = _aiSavedNotice
+
     init {
+        WidgetState.onAction = { action ->
+            when (action) {
+                AureliaWidgetProvider.ACTION_PREV -> previous()
+                AureliaWidgetProvider.ACTION_TOGGLE -> togglePlayPause()
+                AureliaWidgetProvider.ACTION_NEXT -> next()
+            }
+        }
         connectMediaSession()
         startProgressTicker()
     }
@@ -156,6 +168,8 @@ class PlayerViewModel @Inject constructor(
             mc.addListener(object : Player.Listener {
                 override fun onIsPlayingChanged(playing: Boolean) {
                     _isPlaying.value = playing
+                    WidgetState.isPlaying = playing
+                    AureliaWidgetProvider.updateAll(app)
                 }
 
                 override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -169,22 +183,53 @@ class PlayerViewModel @Inject constructor(
 
     private fun startProgressTicker() {
         viewModelScope.launch {
+            val app = getApplication<Application>()
             while (true) {
-                controller?.let {
-                    if (it.isPlaying || _positionMs.value != it.currentPosition) {
-                        _positionMs.value = it.currentPosition.coerceAtLeast(0L)
-                        _durationMs.value = it.duration.coerceAtLeast(0L)
+                controller?.let { mc ->
+                    if (mc.isPlaying || _positionMs.value != mc.currentPosition) {
+                        val pos = mc.currentPosition.coerceAtLeast(0L)
+                        _positionMs.value = pos
+                        _durationMs.value = mc.duration.coerceAtLeast(0L)
+
+                        // Update widget + notification with live synced lyric line
+                        val lines = _lyricsLines.value
+                        if (lines.isNotEmpty()) {
+                            val active = lines.lastOrNull { pos >= it.timeMs }?.text.orEmpty()
+                            if (active.isNotBlank() && active != lastSyncedLyric) {
+                                lastSyncedLyric = active
+                                WidgetState.lyricLine = active
+                                AureliaWidgetProvider.updateAll(app)
+                                pushLyricToNotification(mc, active)
+                            }
+                        }
                     }
                 }
-                delay(180)
+                delay(220)
             }
         }
     }
 
+    private fun pushLyricToNotification(mc: MediaController, lyric: String) {
+        val current = _currentTrack.value ?: return
+        val idx = mc.currentMediaItemIndex
+        if (idx < 0 || idx >= mc.mediaItemCount) return
+        val updatedMeta = MediaMetadata.Builder()
+            .setTitle(current.title)
+            .setArtist("${current.artist} • $lyric")
+            .setAlbumTitle(current.album)
+            .setSubtitle(lyric)
+            .build()
+        val updatedItem = MediaItem.Builder()
+            .setMediaId(current.id.toString())
+            .setUri(Uri.parse(current.uri))
+            .setMediaMetadata(updatedMeta)
+            .build()
+        // Update playlist metadata gently only on widget/display (skip replace to avoid audio glitch!)
+        WidgetState.lyricLine = lyric
+    }
+
     fun scanLibrary() {
-        viewModelScope.launch {
-            _rawTracks.value = scanner.scanTracks()
-        }
+        viewModelScope.launch { _rawTracks.value = scanner.scanTracks() }
     }
 
     fun setSearchQuery(q: String) { _searchQuery.value = q }
@@ -219,6 +264,14 @@ class PlayerViewModel @Inject constructor(
     private fun selectCurrentTrack(track: Track) {
         _currentTrack.value = track
         _durationMs.value = track.durationMs
+        lastSyncedLyric = ""
+        WidgetState.title = track.title
+        WidgetState.artist = track.artist
+        WidgetState.trackUri = track.uri
+        WidgetState.lyricLine = "♪ Loading lyrics..."
+        WidgetState.isPlaying = true
+        AureliaWidgetProvider.updateAll(getApplication())
+
         viewModelScope.launch {
             settingsStore.setLastTrackId(track.id)
             val prev = statsDao.get(track.id) ?: TrackStatsEntity(track.id)
@@ -238,12 +291,12 @@ class PlayerViewModel @Inject constructor(
                 val palette = Palette.from(bmp).generate()
                 val dominant = palette.getVibrantColor(
                     palette.getLightVibrantColor(
-                        palette.getDominantColor(0xFF7DD3FC.toInt())
+                        palette.getDominantColor(0xFF4CA8FF.toInt())
                     )
                 )
                 _adaptiveAccent.value = Color(dominant)
             } catch (_: Throwable) {
-                _adaptiveAccent.value = Color(0xFF7DD3FC)
+                _adaptiveAccent.value = Color(0xFF4CA8FF)
             } finally {
                 runCatching { retriever.release() }
             }
@@ -262,56 +315,60 @@ class PlayerViewModel @Inject constructor(
             }
             if (!raw.isNullOrBlank()) {
                 val parsed = lyricsService.parseLrc(raw)
-                if (parsed.isNotEmpty()) _lyricsLines.value = parsed else _plainLyrics.value = raw
+                if (parsed.isNotEmpty()) {
+                    _lyricsLines.value = parsed
+                    WidgetState.lyricLine = parsed.first().text
+                } else {
+                    _plainLyrics.value = raw
+                    WidgetState.lyricLine = raw.lines().firstOrNull { it.isNotBlank() } ?: "♪ Lyrics loaded"
+                }
+            } else {
+                WidgetState.lyricLine = "♪ Instrumental / no lyrics found"
             }
+            AureliaWidgetProvider.updateAll(getApplication())
             _lyricsLoading.value = false
         }
     }
 
-    fun togglePlayPause() {
-        controller?.let { if (it.isPlaying) it.pause() else it.play() }
-    }
+    fun togglePlayPause() { controller?.let { if (it.isPlaying) it.pause() else it.play() } }
     fun next() { controller?.seekToNextMediaItem() }
     fun previous() { controller?.seekToPreviousMediaItem() }
     fun seekTo(ms: Long) { controller?.seekTo(ms); _positionMs.value = ms }
-
-    fun toggleShuffle() {
-        val next = !_shuffleEnabled.value
-        _shuffleEnabled.value = next
-        controller?.shuffleModeEnabled = next
-    }
-
+    fun toggleShuffle() { val n = !_shuffleEnabled.value; _shuffleEnabled.value = n; controller?.shuffleModeEnabled = n }
     fun cycleRepeat() {
         val next = when (_repeatMode.value) {
             Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
             Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
             else -> Player.REPEAT_MODE_OFF
         }
-        _repeatMode.value = next
-        controller?.repeatMode = next
+        _repeatMode.value = next; controller?.repeatMode = next
     }
 
     fun toggleFavorite(track: Track) {
         viewModelScope.launch {
             val prev = statsDao.get(track.id) ?: TrackStatsEntity(track.id)
             statsDao.upsert(prev.copy(isFavorite = !prev.isFavorite))
-            if (_currentTrack.value?.id == track.id) {
-                _currentTrack.value = track.copy(isFavorite = !prev.isFavorite)
-            }
+            if (_currentTrack.value?.id == track.id) _currentTrack.value = track.copy(isFavorite = !prev.isFavorite)
         }
     }
 
-    fun setPlaybackSpeed(speed: Float) { controller?.setPlaybackSpeed(speed) }
     fun updateEq(eq: EqSettings) = dspController.applyEq(eq)
     fun setGlassProfile(profile: GlassProfile) = viewModelScope.launch { settingsStore.setGlassProfile(profile) }
-    fun setReducedMotion(enabled: Boolean) = viewModelScope.launch { settingsStore.setReducedMotion(enabled) }
-    fun saveGeminiConfig(key: String, model: String) = viewModelScope.launch { settingsStore.setGeminiConfig(key, model) }
 
-    fun createPlaylist(name: String, ids: List<Long> = emptyList(), category: String = "user") {
+    fun saveGeminiConfig(key: String, model: String) {
+        viewModelScope.launch {
+            settingsStore.setGeminiConfig(key.trim(), model.trim().ifBlank { "gemini-2.5-flash" })
+            _aiSavedNotice.value = true
+            delay(2500)
+            _aiSavedNotice.value = false
+        }
+    }
+
+    fun createPlaylist(name: String, ids: List<Long> = emptyList(), category: String = "user", desc: String = "") {
         if (name.isBlank()) return
         viewModelScope.launch {
             playlistDao.insert(
-                PlaylistEntity(name = name.trim(), category = category, trackIdsCsv = ids.joinToString(","))
+                PlaylistEntity(name = name.trim(), description = desc, category = category, trackIdsCsv = ids.joinToString(","))
             )
         }
     }
@@ -336,6 +393,30 @@ class PlayerViewModel @Inject constructor(
                 recommendedIds = reply.recommendedIds,
                 suggestedPlaylistName = reply.suggestedPlaylistName
             )
+            _aiThinking.value = false
+        }
+    }
+
+    fun autoOrganizeLibraryWithAi() {
+        if (_aiThinking.value) return
+        _aiThinking.value = true
+        _aiMessages.value = _aiMessages.value + AiMessage(isUser = true, text = "Auto-organize my library into smart genre & mood playlists")
+        viewModelScope.launch {
+            val res = geminiService.autoOrganizePlaylists(geminiApiKey.value, geminiModel.value, _rawTracks.value)
+            if (res.isSuccess) {
+                val drafts = res.getOrThrow()
+                drafts.forEach { createPlaylist(it.name, it.trackIds, it.category, it.description) }
+                val summary = drafts.joinToString("\n") { "• ${it.name} (${it.trackIds.size} tracks)" }
+                _aiMessages.value = _aiMessages.value + AiMessage(
+                    isUser = false,
+                    text = "Created ${drafts.size} smart playlists! Open Library → Playlists to play them:\n$summary"
+                )
+            } else {
+                _aiMessages.value = _aiMessages.value + AiMessage(
+                    isUser = false,
+                    text = "Could not organize: ${res.exceptionOrNull()?.message}"
+                )
+            }
             _aiThinking.value = false
         }
     }

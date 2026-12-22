@@ -1,0 +1,103 @@
+package com.aurelia.player.widget
+
+import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProvider
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import android.widget.RemoteViews
+import com.aurelia.player.MainActivity
+import com.aurelia.player.R
+
+object WidgetState {
+    var title: String = "Aurelia Player"
+    var artist: String = "Tap to play"
+    var lyricLine: String = "♪ Synced lyrics will appear here"
+    var isPlaying: Boolean = false
+    var trackUri: String? = null
+    var lastArtUri: String? = null
+    var cachedArt: Bitmap? = null
+    var onAction: ((String) -> Unit)? = null
+}
+
+class AureliaWidgetProvider : AppWidgetProvider() {
+
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        ids.forEach { updateSingle(context, manager, it) }
+    }
+
+    override fun onReceive(context: Context, intent: Intent) {
+        super.onReceive(context, intent)
+        when (intent.action) {
+            ACTION_PREV, ACTION_TOGGLE, ACTION_NEXT -> WidgetState.onAction?.invoke(intent.action!!)
+        }
+    }
+
+    companion object {
+        const val ACTION_PREV = "com.aurelia.player.ACTION_WIDGET_PREV"
+        const val ACTION_TOGGLE = "com.aurelia.player.ACTION_WIDGET_TOGGLE"
+        const val ACTION_NEXT = "com.aurelia.player.ACTION_WIDGET_NEXT"
+
+        fun updateAll(context: Context) {
+            val mgr = AppWidgetManager.getInstance(context)
+            val ids = mgr.getAppWidgetIds(ComponentName(context, AureliaWidgetProvider::class.java))
+            if (ids.isEmpty()) return
+            ids.forEach { updateSingle(context, mgr, it) }
+        }
+
+        private fun loadArt(context: Context, uriStr: String?): Bitmap? {
+            if (uriStr.isNullOrBlank()) return null
+            if (uriStr == WidgetState.lastArtUri && WidgetState.cachedArt != null) return WidgetState.cachedArt
+            val retriever = MediaMetadataRetriever()
+            return try {
+                retriever.setDataSource(context, Uri.parse(uriStr))
+                val bytes = retriever.embeddedPicture ?: return null
+                val raw = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+                val scaled = Bitmap.createScaledBitmap(raw, 180, 180, true)
+                WidgetState.lastArtUri = uriStr
+                WidgetState.cachedArt = scaled
+                scaled
+            } catch (_: Throwable) {
+                null
+            } finally {
+                runCatching { retriever.release() }
+            }
+        }
+
+        private fun pendingBroadcast(context: Context, action: String, reqCode: Int): PendingIntent {
+            val intent = Intent(context, AureliaWidgetProvider::class.java).apply { this.action = action }
+            return PendingIntent.getBroadcast(
+                context, reqCode, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+        }
+
+        private fun updateSingle(context: Context, manager: AppWidgetManager, widgetId: Int) {
+            val views = RemoteViews(context.packageName, R.layout.widget_aurelia)
+            views.setTextViewText(R.id.widget_title, WidgetState.title)
+            views.setTextViewText(R.id.widget_artist, WidgetState.artist)
+            views.setTextViewText(R.id.widget_lyric, WidgetState.lyricLine.ifBlank { "♪ ..." })
+            views.setImageViewResource(
+                R.id.widget_play_pause,
+                if (WidgetState.isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
+            )
+            loadArt(context, WidgetState.trackUri)?.let { views.setImageViewBitmap(R.id.widget_art, it) }
+
+            val openIntent = PendingIntent.getActivity(
+                context, 0, Intent(context, MainActivity::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            views.setOnClickPendingIntent(R.id.widget_root, openIntent)
+            views.setOnClickPendingIntent(R.id.widget_prev, pendingBroadcast(context, ACTION_PREV, 1))
+            views.setOnClickPendingIntent(R.id.widget_play_pause, pendingBroadcast(context, ACTION_TOGGLE, 2))
+            views.setOnClickPendingIntent(R.id.widget_next, pendingBroadcast(context, ACTION_NEXT, 3))
+
+            manager.updateAppWidget(widgetId, views)
+        }
+    }
+}

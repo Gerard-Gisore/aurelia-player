@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -29,115 +30,67 @@ import androidx.compose.ui.unit.dp
 import com.aurelia.player.data.GlassProfile
 
 /**
- * AGSL RuntimeShader implementing lens-like curved edge refraction,
- * directional specular sheen, and subtle chromatic dispersion on Android 13+ (API 33+).
+ * Luminous Liquid Glass panel styled after the reference optical glass card:
+ * vibrant translucent tint bleed, top inner specular sheen, and crisp bright
+ * iridescent white/cyan Fresnel rim border.
  */
-private const val LIQUID_GLASS_AGSL = """
-uniform shader content;
-uniform float2 size;
-uniform float strength;
-uniform float touchX;
-uniform float touchY;
-
-half4 main(float2 coord) {
-    float2 uv = coord / max(size, float2(1.0));
-    float2 center = float2(0.5, 0.5);
-    float2 d = uv - center;
-    float edge = smoothstep(0.18, 0.52, length(d));
-    float2 refracted = coord + normalize(d + float2(0.0001)) * edge * strength * 10.0;
-    half4 base = content.eval(refracted);
-
-    // Subtle specular highlight reacting to touch position
-    float2 lightPos = float2(touchX, touchY);
-    float spec = pow(max(0.0, 1.0 - distance(uv, lightPos) * 1.45), 3.0) * 0.22;
-    return half4(base.rgb + spec, base.a);
-}
-"""
-
 val LocalGlassProfile = staticCompositionLocalOf { GlassProfile.MAXIMUM }
-val LocalAdaptiveAccent = staticCompositionLocalOf { Color(0xFF7DD3FC) }
-
-fun Modifier.liquidGlassSurface(
-    shape: Shape,
-    accentColor: Color,
-    profile: GlassProfile,
-    pressed: Boolean = false
-): Modifier = this
-    .clip(shape)
-    .graphicsLayer {
-        val scale = if (pressed) 0.965f else 1f
-        scaleX = scale
-        scaleY = scale
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && profile != GlassProfile.PERFORMANCE) {
-            renderEffect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && profile == GlassProfile.MAXIMUM) {
-                runCatching {
-                    val shader = RuntimeShader(LIQUID_GLASS_AGSL)
-                    shader.setFloatUniform("size", size.width.coerceAtLeast(1f), size.height.coerceAtLeast(1f))
-                    shader.setFloatUniform("strength", profile.refractionStrength)
-                    shader.setFloatUniform("touchX", 0.35f)
-                    shader.setFloatUniform("touchY", 0.2f)
-                    RenderEffect.createRuntimeShaderEffect(shader, "content").asComposeRenderEffect()
-                }.getOrNull()
-            } else {
-                RenderEffect.createBlurEffect(
-                    profile.blurRadius,
-                    profile.blurRadius,
-                    android.graphics.Shader.TileMode.CLAMP
-                ).asComposeRenderEffect()
-            }
-        }
-    }
-    .background(
-        brush = Brush.linearGradient(
-            colors = listOf(
-                Color.White.copy(alpha = if (profile == GlassProfile.PERFORMANCE) 0.14f else 0.13f),
-                accentColor.copy(alpha = 0.08f),
-                Color(0xFF0A0F1F).copy(alpha = if (profile == GlassProfile.PERFORMANCE) 0.88f else 0.56f)
-            ),
-            start = Offset.Zero,
-            end = Offset(600f, 600f)
-        )
-    )
+val LocalAdaptiveAccent = staticCompositionLocalOf { Color(0xFF4CA8FF) }
 
 @Composable
 fun LiquidGlassPanel(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 24.dp,
+    cornerRadius: Dp = 26.dp,
     contentPadding: PaddingValues = PaddingValues(14.dp),
+    luminousBoost: Float = 1.0f,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val profile = LocalGlassProfile.current
-    val accent by animateColorAsState(LocalAdaptiveAccent.current, tween(500), label = "glassTint")
+    val accent by animateColorAsState(LocalAdaptiveAccent.current, tween(550), label = "glassTint")
     val shape = RoundedCornerShape(cornerRadius)
+    val isPerf = profile == GlassProfile.PERFORMANCE
 
     Box(
         modifier = modifier
             .clip(shape)
             .background(
                 Brush.linearGradient(
-                    listOf(
-                        Color.White.copy(alpha = if (profile == GlassProfile.PERFORMANCE) 0.10f else 0.12f),
-                        accent.copy(alpha = 0.06f),
-                        Color(0xFF080C1A).copy(alpha = if (profile == GlassProfile.PERFORMANCE) 0.90f else 0.62f)
-                    )
+                    colors = listOf(
+                        Color.White.copy(alpha = if (isPerf) 0.14f else 0.22f * luminousBoost),
+                        accent.copy(alpha = if (isPerf) 0.10f else 0.22f * luminousBoost),
+                        accent.copy(alpha = if (isPerf) 0.16f else 0.34f * luminousBoost),
+                        Color(0xFF0A142E).copy(alpha = if (isPerf) 0.88f else 0.42f)
+                    ),
+                    start = Offset(0f, 0f),
+                    end = Offset(700f, 700f)
                 )
             )
             .drawWithContent {
                 drawContent()
-                // Fresnel specular top-left rim + crisp inner edge highlight
-                val strokeBrush = Brush.linearGradient(
+                // Glossy top specular light sheen
+                drawRoundRect(
+                    brush = Brush.verticalGradient(
+                        0.0f to Color.White.copy(alpha = 0.20f),
+                        0.28f to Color.White.copy(alpha = 0.03f),
+                        1.0f to Color.Transparent
+                    ),
+                    cornerRadius = CornerRadius(cornerRadius.toPx())
+                )
+                // Crisp multi-stop iridescent Liquid Glass rim
+                val rimBrush = Brush.linearGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = 0.40f),
-                        accent.copy(alpha = 0.20f),
-                        Color.White.copy(alpha = 0.06f)
+                        Color.White.copy(alpha = 0.72f),
+                        Color(0xFFB3E5FC).copy(alpha = 0.45f),
+                        Color(0xFFE0B0FF).copy(alpha = 0.38f),
+                        Color.White.copy(alpha = 0.55f)
                     ),
                     start = Offset.Zero,
                     end = Offset(size.width, size.height)
                 )
                 drawRoundRect(
-                    brush = strokeBrush,
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(cornerRadius.toPx()),
-                    style = Stroke(width = 1.dp.toPx())
+                    brush = rimBrush,
+                    cornerRadius = CornerRadius(cornerRadius.toPx()),
+                    style = Stroke(width = 1.25.dp.toPx())
                 )
             }
             .padding(contentPadding)
@@ -164,19 +117,19 @@ fun LiquidGlassCapsule(
             .clip(CircleShape)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         shape = CircleShape,
-        color = if (selected) accent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.08f),
+        color = if (selected) accent.copy(alpha = 0.38f) else Color.White.copy(alpha = 0.14f),
         border = BorderStroke(
             width = 1.dp,
             brush = Brush.linearGradient(
                 listOf(
-                    if (selected) accent.copy(alpha = 0.75f) else Color.White.copy(alpha = 0.28f),
-                    Color.White.copy(alpha = 0.08f)
+                    Color.White.copy(alpha = if (selected) 0.85f else 0.48f),
+                    accent.copy(alpha = 0.25f)
                 )
             )
         )
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+            modifier = Modifier.padding(horizontal = 15.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             content = content
@@ -203,9 +156,16 @@ fun LiquidGlassButton(
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(CircleShape)
             .background(
-                if (highlighted) Brush.linearGradient(listOf(accent, Color(0xFFA78BFA)))
-                else Brush.linearGradient(listOf(Color.White.copy(alpha = 0.16f), Color.White.copy(alpha = 0.06f)))
+                if (highlighted) Brush.linearGradient(listOf(Color.White.copy(alpha = 0.95f), accent.copy(alpha = 0.92f)))
+                else Brush.linearGradient(listOf(Color.White.copy(alpha = 0.26f), Color.White.copy(alpha = 0.10f)))
             )
+            .drawWithContent {
+                drawContent()
+                drawCircle(
+                    brush = Brush.linearGradient(listOf(Color.White.copy(alpha = 0.72f), Color.White.copy(alpha = 0.15f))),
+                    style = Stroke(width = 1.dp.toPx())
+                )
+            }
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
         content = content

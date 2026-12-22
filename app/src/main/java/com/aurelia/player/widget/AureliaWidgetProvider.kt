@@ -108,7 +108,6 @@ class AureliaWidgetProvider : AppWidgetProvider() {
             views.setOnClickPendingIntent(R.id.widget_next, pendingBroadcast(context, ACTION_NEXT, 3))
 
             val large = manager.getAppWidgetOptions(widgetId).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT) >= 220
-            views.setInt(R.id.widget_lyric, "setMaxLines", if (large) 10 else 1)
             if (large && WidgetState.lyricBlock.isNotBlank()) views.setTextViewText(R.id.widget_lyric, WidgetState.lyricBlock)
             WidgetState.device?.let { views.setTextViewText(R.id.widget_artist, "${WidgetState.artist} • 🎧 $it") }
             views.setTextViewText(R.id.widget_fav, if (WidgetState.favorite) "♥" else "♡")

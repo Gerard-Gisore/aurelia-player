@@ -1,6 +1,7 @@
 package com.aurelia.player.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
@@ -72,6 +73,8 @@ fun AureliaRoot(viewModel: PlayerViewModel) {
         showSplash = false
     }
 
+    TrackMenu(viewModel)
+    BackHandler(enabled = !showQueue && !showNowPlaying && activeTab != AppTab.HOME) { activeTab = AppTab.HOME }
     BackHandler(enabled = showQueue || showNowPlaying) {
         if (showQueue) showQueue = false else showNowPlaying = false
     }
@@ -114,7 +117,7 @@ fun AureliaRoot(viewModel: PlayerViewModel) {
 
                 currentTrack?.let { track ->
                     FloatingLyricCard(track, viewModel, Modifier.padding(horizontal = 14.dp))
-                    MiniPlayerBar(
+                    Box(Modifier.swipeSkip(viewModel)) { MiniPlayerBar(
                         track = track,
                         isPlaying = isPlaying,
                         progress = if (dur > 0) pos.toFloat() / dur.toFloat() else 0f,
@@ -122,7 +125,7 @@ fun AureliaRoot(viewModel: PlayerViewModel) {
                         onToggle = { viewModel.togglePlayPause() },
                         onNext = { viewModel.next() },
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
-                    )
+                    ) }
                 }
 
                 FloatingGlassNav(
@@ -552,10 +555,11 @@ private fun LibraryScreen(
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun TrackRowItem(track: Track, onClick: () -> Unit) {
     LiquidGlassPanel(
-        modifier = Modifier.fillMaxWidth().clickable { onClick() },
+        modifier = Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = { menuTrack = track }),
         cornerRadius = 20.dp,
         contentPadding = PaddingValues(10.dp)
     ) {

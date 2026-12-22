@@ -90,7 +90,8 @@ class GeminiService @Inject constructor() {
             }
         }
 
-        candidates.addAll(listOf("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-1.5-flash", "gemini-2.0-flash-lite"))
+        candidates.addAll(listOf("gemini-flash-latest", "gemini-flash-lite-latest", "gemini-2.5-flash"))
+        candidates.removeAll { it.startsWith("gemini-1.") || it.startsWith("gemini-2.0") }
         return candidates.distinct()
     }
 

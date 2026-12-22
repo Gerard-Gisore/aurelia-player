@@ -16,6 +16,26 @@ fun SmartMixes(viewModel: PlayerViewModel) {
     val tracks by viewModel.tracks.collectAsState()
     val timer by viewModel.sleepMinutes.collectAsState()
     val day = 86_400_000L
+    var opened by remember { mutableStateOf<Pair<String, List<Track>>?>(null) }
+    opened?.let { (name, list) ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { opened = null },
+            title = { Text("$name (${list.size})") },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = {
+                list.firstOrNull()?.let { viewModel.playTrack(it, list) }; opened = null }) { Text("Play all") } },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { opened = null }) { Text("Close") } },
+            text = {
+                androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                    items(list.size) { i ->
+                        val t = list[i]
+                        androidx.compose.material3.TextButton(onClick = { viewModel.playTrack(t, list); opened = null }) {
+                            Text("${t.title} • ${t.artist}", maxLines = 1, modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+                }
+            }
+        )
+    }
     val mixes: List<Pair<String, () -> List<Track>>> = listOf(
         "Daily mix" to { tracks.shuffled(java.util.Random(System.currentTimeMillis() / day)).take(30) },
         "Favorites" to { tracks.filter { it.isFavorite }.shuffled() },
@@ -34,8 +54,7 @@ fun SmartMixes(viewModel: PlayerViewModel) {
         }
         mixes.forEach { (name, build) ->
             LiquidGlassCapsule(selected = false, onClick = {
-                val list = build()
-                if (list.isNotEmpty()) viewModel.playTrack(list.first(), list)
+                opened = name to build()
             }) { Text(name, color = Ink) }
         }
     }

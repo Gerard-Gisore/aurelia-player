@@ -476,6 +476,19 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
+    fun enqueue(track: Track, next: Boolean) {
+        val mc = controller ?: return
+        if (mc.mediaItemCount == 0) { playTrack(track, listOf(track)); return }
+        val at = if (next) mc.currentMediaItemIndex + 1 else mc.mediaItemCount
+        mc.addMediaItem(at, toMediaItem(track))
+        _queue.value = _queue.value.toMutableList().apply { add(at.coerceIn(0, size), track) }
+    }
+
+    fun addToPlaylist(pl: PlaylistEntity, track: Track) = viewModelScope.launch {
+        val ids = pl.trackIdsCsv.split(",").filter { it.isNotBlank() }
+        playlistDao.insert(pl.copy(trackIdsCsv = (ids + track.id.toString()).distinct().joinToString(",")))
+    }
+
     fun createPlaylist(name: String, ids: List<Long> = emptyList(), category: String = "user", desc: String = "") {
         if (name.isBlank()) return
         viewModelScope.launch {

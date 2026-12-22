@@ -56,11 +56,10 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
         android:ellipsize="end"
-        android:maxLines="2"
         android:text="♪ Ready for synced lyrics"
         android:textColor="#E6EBF5FF"
         android:textSize="12sp"
-        android:textStyle="italic" />
+        android:textStyle="italic"  android:maxLines="6"/>
 
     <LinearLayout
         android:layout_width="match_parent"

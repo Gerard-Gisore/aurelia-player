@@ -21,6 +21,7 @@ fun FloatingLyricCard(track: Track, viewModel: PlayerViewModel, modifier: Modifi
     val lines by viewModel.lyricsLines.collectAsState()
     val pos by viewModel.positionMs.collectAsState()
     val scope = rememberCoroutineScope()
+    var title by remember { mutableStateOf("") }
     var info by remember { mutableStateOf<String?>(null) }
     val line = lines.lastOrNull { pos >= it.timeMs }?.text
     val shape = RoundedCornerShape(22.dp)
@@ -39,21 +40,27 @@ fun FloatingLyricCard(track: Track, viewModel: PlayerViewModel, modifier: Modifi
             Text("🎧 $it", color = Ink.copy(alpha = pulse), fontSize = 12.sp)
         }
         Row {
-            fun open(q: String) { info = "Loading..."; scope.launch { info = viewModel.about(q) } }
-            TextButton(onClick = { open(track.artist + " musician") }, modifier = Modifier.weight(1f)) {
-                Text(track.artist, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            fun open(name: String, q: String) { title = name; info = "Loading..."; scope.launch { info = viewModel.about(q) } }
+            TextButton(onClick = { open(track.artist, track.artist + " musician") }, modifier = Modifier.weight(1f)) {
+                Text("Artist", color = Ink)
             }
-            TextButton(onClick = { open(track.album + " " + track.artist + " album") }, modifier = Modifier.weight(1f)) {
-                Text(track.album, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            TextButton(onClick = { open(track.album, track.album + " " + track.artist + " album") }, modifier = Modifier.weight(1f)) {
+                Text("Album", color = Ink)
             }
         }
     }
     info?.let { text ->
-        AlertDialog(
+        androidx.compose.ui.window.Dialog(
             onDismissRequest = { info = null },
-            confirmButton = { TextButton(onClick = { info = null }) { Text("Close") } },
-            text = { Text(text, Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState())) }
-        )
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Column(Modifier.fillMaxSize().background(shade(0xF20A142E)).systemBarsPadding().padding(22.dp)) {
+                TextButton(onClick = { info = null }) { Text("← Back", color = Ink) }
+                Text(title, color = Ink, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(14.dp))
+                Text(text, Modifier.verticalScroll(rememberScrollState()), color = Ink, fontSize = 16.sp, lineHeight = 25.sp)
+            }
+        }
     }
 }
 

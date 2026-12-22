@@ -50,6 +50,13 @@ fun LiquidGlassPanel(
     val shape = RoundedCornerShape(cornerRadius)
     val isPerf = profile == GlassProfile.PERFORMANCE
 
+    val light = com.aurelia.player.ui.lightMode
+    // Moving highlight only on the Maximum profile, to save battery elsewhere
+    val drift = if (profile == GlassProfile.MAXIMUM) {
+        androidx.compose.animation.core.rememberInfiniteTransition(label = "glass").animateFloat(
+            0f, 1f, androidx.compose.animation.core.infiniteRepeatable(tween(7000), androidx.compose.animation.core.RepeatMode.Reverse), label = "drift")
+    } else null
+
     Box(
         modifier = modifier
             .clip(shape)
@@ -59,7 +66,7 @@ fun LiquidGlassPanel(
                         Color.White.copy(alpha = if (isPerf) 0.14f else 0.22f * luminousBoost),
                         accent.copy(alpha = if (isPerf) 0.10f else 0.22f * luminousBoost),
                         accent.copy(alpha = if (isPerf) 0.16f else 0.34f * luminousBoost),
-                        Color(0xFF0A142E).copy(alpha = if (isPerf) 0.88f else 0.42f)
+                        (if (light) Color(0xFFF4F8FF) else Color(0xFF0A142E)).copy(alpha = if (isPerf) 0.88f else 0.42f)
                     ),
                     start = Offset(0f, 0f),
                     end = Offset(700f, 700f)
@@ -76,6 +83,22 @@ fun LiquidGlassPanel(
                     ),
                     cornerRadius = CornerRadius(cornerRadius.toPx())
                 )
+                val r = CornerRadius(cornerRadius.toPx())
+                // Thick-edge lensing: soft inner bands fading inward
+                for (k in 1..5) {
+                    val inset = k * 1.6.dp.toPx()
+                    drawRoundRect(
+                        brush = Brush.verticalGradient(listOf(Color.White.copy(0.16f / k), Color.Transparent, accent.copy(0.30f / k))),
+                        topLeft = Offset(inset, inset),
+                        size = androidx.compose.ui.geometry.Size(size.width - inset * 2, size.height - inset * 2),
+                        cornerRadius = r, style = Stroke(1.6.dp.toPx()))
+                }
+                drift?.let {
+                    drawRoundRect(
+                        brush = Brush.radialGradient(listOf(Color.White.copy(0.16f), Color.Transparent),
+                            center = Offset(size.width * it.value, 0f), radius = size.width * 0.55f + 1f),
+                        cornerRadius = r)
+                }
                 // Crisp multi-stop iridescent Liquid Glass rim
                 val rimBrush = Brush.linearGradient(
                     colors = listOf(
@@ -117,7 +140,7 @@ fun LiquidGlassCapsule(
             .clip(CircleShape)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         shape = CircleShape,
-        color = if (selected) accent.copy(alpha = 0.38f) else Color.White.copy(alpha = 0.14f),
+        color = if (selected) accent.copy(alpha = 0.38f) else (if (com.aurelia.player.ui.lightMode) accent else Color.White).copy(alpha = 0.14f),
         border = BorderStroke(
             width = 1.dp,
             brush = Brush.linearGradient(

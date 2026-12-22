@@ -148,12 +148,43 @@ class PlayerViewModel @Inject constructor(
     private val _aiSavedNotice = MutableStateFlow(false)
     val aiSavedNotice: StateFlow<Boolean> = _aiSavedNotice
 
+    private val _device = MutableStateFlow<String?>(null)
+    val device: StateFlow<String?> = _device
+
+    private fun watchDevices() {
+        val am = getApplication<Application>().getSystemService(android.media.AudioManager::class.java)
+        fun refresh() {
+            // 3/4 wired, 8 Bluetooth, 11/22 USB, 26/27 LE Audio
+            _device.value = am.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS)
+                .firstOrNull { it.type in listOf(3, 4, 8, 11, 22, 26, 27) }?.productName?.toString()
+            WidgetState.device = _device.value
+            AureliaWidgetProvider.updateAll(getApplication())
+        }
+        am.registerAudioDeviceCallback(object : android.media.AudioDeviceCallback() {
+            override fun onAudioDevicesAdded(added: Array<out android.media.AudioDeviceInfo>) = refresh()
+            override fun onAudioDevicesRemoved(removed: Array<out android.media.AudioDeviceInfo>) = refresh()
+        }, null)
+        refresh()
+    }
+
     init {
+        watchDevices()
+        viewModelScope.launch {
+            combine(statsDao.observeAll(), _currentTrack) { stats, t -> t to (stats.find { it.trackId == t?.id }?.isFavorite == true) }
+                .collect { (t, fav) ->
+                    if (t != null && t.isFavorite != fav) _currentTrack.value = t.copy(isFavorite = fav)
+                    WidgetState.favorite = fav
+                    AureliaWidgetProvider.updateAll(getApplication())
+                }
+        }
         WidgetState.onAction = { action ->
             when (action) {
                 AureliaWidgetProvider.ACTION_PREV -> previous()
                 AureliaWidgetProvider.ACTION_TOGGLE -> togglePlayPause()
                 AureliaWidgetProvider.ACTION_NEXT -> next()
+                AureliaWidgetProvider.ACTION_FAV -> _currentTrack.value?.let { toggleFavorite(it) }
+                AureliaWidgetProvider.ACTION_SHUFFLE -> toggleShuffle()
+                AureliaWidgetProvider.ACTION_REPEAT -> cycleRepeat()
             }
         }
         connectMediaSession()
@@ -169,6 +200,8 @@ class PlayerViewModel @Inject constructor(
             controller = mc
             mc.repeatMode = _repeatMode.value
             mc.addListener(object : Player.Listener {
+                override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) { _shuffleEnabled.value = shuffleModeEnabled }
+                override fun onRepeatModeChanged(repeatMode: Int) { _repeatMode.value = repeatMode }
                 override fun onIsPlayingChanged(playing: Boolean) {
                     _isPlaying.value = playing
                     WidgetState.isPlaying = playing
@@ -203,6 +236,8 @@ class PlayerViewModel @Inject constructor(
                             if (active.isNotBlank() && active != lastSyncedLyric) {
                                 lastSyncedLyric = active
                                 WidgetState.lyricLine = active
+                                val at = lines.indexOfLast { pos >= it.timeMs }
+                                WidgetState.lyricBlock = (at - 2..at + 3).mapNotNull { lines.getOrNull(it)?.let { l -> if (it == at) "▶ " + l.text else l.text } }.joinToString("\n")
                                 AureliaWidgetProvider.updateAll(app)
                                 pushLyricToNotification(mc, active)
                             }
@@ -270,6 +305,7 @@ class PlayerViewModel @Inject constructor(
         _currentTrack.value = track
         _durationMs.value = track.durationMs
         lastSyncedLyric = ""
+        WidgetState.lyricBlock = ""
         WidgetState.title = track.title
         WidgetState.artist = track.artist
         WidgetState.trackUri = track.uri
@@ -307,6 +343,23 @@ class PlayerViewModel @Inject constructor(
             }
         }
     }
+
+    private val _sleepMinutes = MutableStateFlow(0)
+    val sleepMinutes: StateFlow<Int> = _sleepMinutes
+    private var sleepJob: kotlinx.coroutines.Job? = null
+
+    /** Off, 15, 30, 60 minutes. */
+    fun cycleSleepTimer() {
+        val next = when (_sleepMinutes.value) { 0 -> 15; in 1..15 -> 30; in 16..30 -> 60; else -> 0 }
+        sleepJob?.cancel()
+        _sleepMinutes.value = next
+        if (next > 0) sleepJob = viewModelScope.launch {
+            while (_sleepMinutes.value > 0) { delay(60_000); _sleepMinutes.value -= 1 }
+            controller?.pause()
+        }
+    }
+
+    suspend fun about(query: String) = lyricsService.about(query)
 
     fun loadLyricsFor(track: Track) {
         viewModelScope.launch {

@@ -16,7 +16,9 @@ import javax.inject.Singleton
 data class LyricLine(val timeMs: Long, val text: String)
 
 @Singleton
-class LyricsService @Inject constructor() {
+class LyricsService @Inject constructor(
+    @dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context
+) {
     private val client = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
@@ -36,6 +38,58 @@ class LyricsService @Inject constructor() {
     }
 
     suspend fun fetchLyrics(track: Track): String? = withContext(Dispatchers.IO) {
+        embedded(track) ?: fetchLrclib(track) ?: fetchOvh(track)
+    }
+
+    /** Lyrics already inside the file (ID3 USLT or Vorbis LYRICS). */
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    private fun embedded(track: Track): String? = runCatching {
+        val groups = androidx.media3.exoplayer.MetadataRetriever.retrieveMetadata(
+            context, androidx.media3.common.MediaItem.fromUri(track.uri)
+        ).get(8, TimeUnit.SECONDS)
+        for (i in 0 until groups.length) {
+            val meta = groups[i].getFormat(0).metadata ?: continue
+            for (j in 0 until meta.length()) {
+                val e = meta.get(j)
+                if (e is androidx.media3.extractor.metadata.id3.BinaryFrame && e.id == "USLT") {
+                    val d = e.data
+                    if (d.size < 5) continue
+                    val enc = d[0].toInt()
+                    val cs = when (enc) { 1 -> Charsets.UTF_16; 2 -> Charsets.UTF_16BE; 3 -> Charsets.UTF_8; else -> Charsets.ISO_8859_1 }
+                    val text = String(d, 4, d.size - 4, cs).substringAfter('\u0000').trim('\u0000', '\uFEFF', ' ', '\n')
+                    if (text.isNotBlank()) return@runCatching text
+                }
+                val s = e.toString()
+                for (p in listOf("VC: LYRICS=", "VC: SYNCEDLYRICS=", "VC: UNSYNCEDLYRICS=")) {
+                    if (s.startsWith(p, true)) return@runCatching s.substring(p.length)
+                }
+            }
+        }
+        null
+    }.getOrNull()
+
+    private fun fetchOvh(track: Track): String? = runCatching {
+        fun enc(v: String) = URLEncoder.encode(v, "UTF-8").replace("+", "%20")
+        val req = Request.Builder().url("https://api.lyrics.ovh/v1/${enc(track.artist)}/${enc(track.title)}").build()
+        client.newCall(req).execute().use { r ->
+            if (r.isSuccessful) JSONObject(r.body?.string().orEmpty()).optString("lyrics").ifBlank { null } else null
+        }
+    }.getOrNull()
+
+    /** Wikipedia summary, kept on the device after the first lookup. */
+    suspend fun about(query: String): String = withContext(Dispatchers.IO) {
+        val prefs = context.getSharedPreferences("aurelia_about", 0)
+        prefs.getString(query, null) ?: runCatching {
+            val url = "https://en.wikipedia.org/w/api.php?action=query&format=json&prop=extracts&exintro=1&explaintext=1&generator=search&gsrlimit=1&gsrsearch=" + URLEncoder.encode(query, "UTF-8")
+            client.newCall(Request.Builder().url(url).header("User-Agent", "AureliaPlayer/1.0").build()).execute().use { r ->
+                val pages = JSONObject(r.body?.string().orEmpty()).getJSONObject("query").getJSONObject("pages")
+                val page = pages.getJSONObject(pages.keys().next())
+                "${page.getString("title")}\n\n${page.getString("extract")}\n\nSource: Wikipedia"
+            }
+        }.getOrNull()?.also { prefs.edit().putString(query, it).apply() } ?: "Nothing found. Check your connection and try again."
+    }
+
+    private suspend fun fetchLrclib(track: Track): String? = withContext(Dispatchers.IO) {
         val title = URLEncoder.encode(track.title, "UTF-8")
         val artist = URLEncoder.encode(track.artist, "UTF-8")
         val url = "https://lrclib.net/api/get?track_name=$title&artist_name=$artist&duration=${track.durationMs / 1000}"

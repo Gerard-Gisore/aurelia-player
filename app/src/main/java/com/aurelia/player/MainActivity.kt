@@ -38,6 +38,7 @@ class MainActivity : ComponentActivity() {
 
         permissionsLauncher.launch(perms)
 
+        com.aurelia.player.ui.lightMode = getSharedPreferences("aurelia_theme", MODE_PRIVATE).getBoolean("light", false)
         setContent {
             AureliaRoot(viewModel = viewModel)
         }

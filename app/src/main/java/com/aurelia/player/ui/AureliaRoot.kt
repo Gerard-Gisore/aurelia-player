@@ -80,7 +80,7 @@ fun AureliaRoot(viewModel: PlayerViewModel) {
         LocalGlassProfile provides profile,
         LocalAdaptiveAccent provides accent
     ) {
-        Box(modifier = Modifier.fillMaxSize().background(Color(0xFF061024))) {
+        Box(modifier = Modifier.fillMaxSize().background(shade(0xFF061024))) {
             AmbientBackdrop(currentTrack = currentTrack, accent = accent, profile = profile)
 
             Column(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
@@ -91,7 +91,10 @@ fun AureliaRoot(viewModel: PlayerViewModel) {
                         label = "tabSwitch"
                     ) { tab ->
                         when (tab) {
-                            AppTab.HOME -> HomeScreen(viewModel) { showNowPlaying = true }
+                            AppTab.HOME -> Column {
+                                SmartMixes(viewModel)
+                                HomeScreen(viewModel) { showNowPlaying = true }
+                            }
                             AppTab.LIBRARY -> LibraryScreen(
                                 viewModel = viewModel,
                                 externalJump = libraryJumpFilter,
@@ -100,12 +103,17 @@ fun AureliaRoot(viewModel: PlayerViewModel) {
                             )
                             AppTab.EQ -> EqualizerScreen(viewModel)
                             AppTab.AI -> AiDjScreen(viewModel) { showNowPlaying = true }
-                            AppTab.SETTINGS -> SettingsScreen(viewModel)
+                            AppTab.SETTINGS -> Column {
+                                GerardDevSignature(Modifier.align(Alignment.CenterHorizontally))
+                                ThemeToggle(Modifier.align(Alignment.CenterHorizontally))
+                                SettingsScreen(viewModel)
+                            }
                         }
                     }
                 }
 
                 currentTrack?.let { track ->
+                    FloatingLyricCard(track, viewModel, Modifier.padding(horizontal = 14.dp))
                     MiniPlayerBar(
                         track = track,
                         isPlaying = isPlaying,
@@ -208,8 +216,8 @@ private fun AmbientBackdrop(currentTrack: Track?, accent: Color, profile: GlassP
     val bgBrush = Brush.linearGradient(
         listOf(
             accent.copy(alpha = 0.55f),
-            Color(0xFF123670),
-            Color(0xFF07122B)
+            shade(0xFF123670),
+            shade(0xFF07122B)
         )
     )
     Box(modifier = Modifier.fillMaxSize().background(bgBrush)) {
@@ -222,7 +230,7 @@ private fun AmbientBackdrop(currentTrack: Track?, accent: Color, profile: GlassP
             )
             Box(
                 modifier = Modifier.fillMaxSize().background(
-                    Brush.verticalGradient(listOf(Color(0x44091B40), Color(0x8808142E), Color(0xCC050C1D)))
+                    Brush.verticalGradient(listOf(shade(0x44091B40), shade(0x8808142E), shade(0xCC050C1D)))
                 )
             )
         }
@@ -250,13 +258,13 @@ private fun FloatingGlassNav(activeTab: AppTab, onSelect: (AppTab) -> Unit, modi
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(24.dp))
-                        .background(if (selected) Color.White.copy(alpha = 0.24f) else Color.Transparent)
+                        .background(if (selected) Ink.copy(alpha = 0.24f) else Color.Transparent)
                         .clickable { onSelect(tab) }
                         .padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Icon(icon, tab.label, tint = if (selected) Color.White else Color.White.copy(0.66f), modifier = Modifier.size(21.dp))
-                    Text(tab.label, fontSize = 10.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, color = if (selected) Color.White else Color.White.copy(0.66f))
+                    Icon(icon, tab.label, tint = if (selected) Ink else Ink.copy(0.66f), modifier = Modifier.size(21.dp))
+                    Text(tab.label, fontSize = 10.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, color = if (selected) Ink else Ink.copy(0.66f))
                 }
             }
         }
@@ -266,10 +274,10 @@ private fun FloatingGlassNav(activeTab: AppTab, onSelect: (AppTab) -> Unit, modi
 @Composable
 private fun TrackArt(track: Track, size: Int, corner: Int = 14) {
     Box(
-        modifier = Modifier.size(size.dp).clip(RoundedCornerShape(corner.dp)).background(Color.White.copy(0.12f)),
+        modifier = Modifier.size(size.dp).clip(RoundedCornerShape(corner.dp)).background(Ink.copy(0.12f)),
         contentAlignment = Alignment.Center
     ) {
-        Icon(Icons.Rounded.MusicNote, null, tint = Color.White.copy(0.75f), modifier = Modifier.size((size * 0.42f).dp))
+        Icon(Icons.Rounded.MusicNote, null, tint = Ink.copy(0.75f), modifier = Modifier.size((size * 0.42f).dp))
         AsyncImage(
             model = EmbeddedArtRequest(track.uri),
             contentDescription = track.album,
@@ -298,19 +306,19 @@ private fun MiniPlayerBar(
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             TrackArt(track, size = 44, corner = 12)
             Column(modifier = Modifier.weight(1f)) {
-                Text(track.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("${track.artist} • ${track.mimeType}", color = Color.White.copy(0.78f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(track.title, color = Ink, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("${track.artist} • ${track.mimeType}", color = Ink.copy(0.78f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             LiquidGlassButton(onClick = onToggle, size = 38.dp) {
-                Icon(if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, tint = Color.White)
+                Icon(if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, tint = Ink)
             }
             LiquidGlassButton(onClick = onNext, size = 36.dp) {
-                Icon(Icons.Rounded.SkipNext, null, tint = Color.White)
+                Icon(Icons.Rounded.SkipNext, null, tint = Ink)
             }
         }
         Spacer(Modifier.height(6.dp))
-        Box(modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape).background(Color.White.copy(0.24f))) {
-            Box(modifier = Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).fillMaxHeight().clip(CircleShape).background(Color.White))
+        Box(modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape).background(Ink.copy(0.24f))) {
+            Box(modifier = Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).fillMaxHeight().clip(CircleShape).background(Ink))
         }
     }
 }
@@ -327,14 +335,14 @@ private fun HomeScreen(viewModel: PlayerViewModel, onOpenPlayer: () -> Unit) {
     ) {
         item {
             Column {
-                Text("Aurelia", color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold)
-                Text("${tracks.size} local tracks • Liquid Glass Audio", color = Color.White.copy(0.76f), fontSize = 13.sp)
+                Text("Aurelia", color = Ink, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold)
+                Text("${tracks.size} local tracks • Liquid Glass Audio", color = Ink.copy(0.76f), fontSize = 13.sp)
             }
         }
 
         if (recent.isNotEmpty()) {
             item {
-                Text("Recently Played & Added", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Text("Recently Played & Added", color = Ink, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(10.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(recent, key = { "rec_${it.id}" }) { t ->
@@ -345,15 +353,15 @@ private fun HomeScreen(viewModel: PlayerViewModel, onOpenPlayer: () -> Unit) {
                         ) {
                             TrackArt(t, size = 122, corner = 16)
                             Spacer(Modifier.height(8.dp))
-                            Text(t.title, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(t.artist, color = Color.White.copy(0.72f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(t.title, color = Ink, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(t.artist, color = Ink.copy(0.72f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
             }
         }
 
-        item { Text("Library Highlights", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold) }
+        item { Text("Library Highlights", color = Ink, fontSize = 17.sp, fontWeight = FontWeight.Bold) }
         items(mostPlayed.ifEmpty { tracks.take(20) }, key = { "mp_${it.id}" }) { t ->
             TrackRowItem(t, onClick = { viewModel.playTrack(t, tracks); onOpenPlayer() })
         }
@@ -387,17 +395,17 @@ private fun LibraryScreen(
             OutlinedTextField(
                 value = query,
                 onValueChange = { viewModel.setSearchQuery(it) },
-                placeholder = { Text("Search songs, artists, albums...", color = Color.White.copy(0.65f)) },
-                leadingIcon = { Icon(Icons.Rounded.Search, null, tint = Color.White.copy(0.8f)) },
+                placeholder = { Text("Search songs, artists, albums...", color = Ink.copy(0.65f)) },
+                leadingIcon = { Icon(Icons.Rounded.Search, null, tint = Ink.copy(0.8f)) },
                 singleLine = true,
                 shape = RoundedCornerShape(22.dp),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = Color.White,
-                    unfocusedBorderColor = Color.White.copy(0.38f),
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White,
-                    focusedContainerColor = Color.White.copy(0.16f),
-                    unfocusedContainerColor = Color.White.copy(0.10f)
+                    focusedBorderColor = Ink,
+                    unfocusedBorderColor = Ink.copy(0.38f),
+                    focusedTextColor = Ink,
+                    unfocusedTextColor = Ink,
+                    focusedContainerColor = Ink.copy(0.16f),
+                    unfocusedContainerColor = Ink.copy(0.10f)
                 ),
                 modifier = Modifier.fillMaxWidth()
             )
@@ -408,7 +416,7 @@ private fun LibraryScreen(
                         selected = filter == label,
                         onClick = { filter = label; selectedGroup = null }
                     ) {
-                        Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text(label, color = Ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
                 item {
@@ -419,8 +427,8 @@ private fun LibraryScreen(
                             viewModel.setSortOrder(vals[(vals.indexOf(sort) + 1) % vals.size])
                         }
                     ) {
-                        Icon(Icons.Rounded.Sort, null, tint = Color.White, modifier = Modifier.size(14.dp))
-                        Text(sort.label, color = Color.White, fontSize = 12.sp)
+                        Icon(Icons.Rounded.Sort, null, tint = Ink, modifier = Modifier.size(14.dp))
+                        Text(sort.label, color = Ink, fontSize = 12.sp)
                     }
                 }
             }
@@ -436,9 +444,9 @@ private fun LibraryScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.clickable { selectedGroup = null }
                 ) {
-                    Icon(Icons.Rounded.ArrowBack, null, tint = Color.White)
+                    Icon(Icons.Rounded.ArrowBack, null, tint = Ink)
                     Spacer(Modifier.width(6.dp))
-                    Text(selectedGroup!!, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text(selectedGroup!!, color = Ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 }
                 val groupTracks = tracks.filter {
                     when (filter) {
@@ -452,8 +460,8 @@ private fun LibraryScreen(
                 LiquidGlassCapsule(selected = true, onClick = {
                     if (groupTracks.isNotEmpty()) { viewModel.playTrack(groupTracks.first(), groupTracks); onOpenPlayer() }
                 }) {
-                    Icon(Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(15.dp))
-                    Text("Play All", color = Color.White, fontSize = 12.sp)
+                    Icon(Icons.Rounded.PlayArrow, null, tint = Ink, modifier = Modifier.size(15.dp))
+                    Text("Play All", color = Ink, fontSize = 12.sp)
                 }
             }
         }
@@ -467,8 +475,8 @@ private fun LibraryScreen(
                     if (playlists.isEmpty()) {
                         item {
                             LiquidGlassPanel(modifier = Modifier.fillMaxWidth()) {
-                                Text("No smart playlists yet", color = Color.White, fontWeight = FontWeight.Bold)
-                                Text("Open AI DJ and tap Auto-Organize to generate Genre & Mood playlists automatically.", color = Color.White.copy(0.75f), fontSize = 13.sp)
+                                Text("No smart playlists yet", color = Ink, fontWeight = FontWeight.Bold)
+                                Text("Open AI DJ and tap Auto-Organize to generate Genre & Mood playlists automatically.", color = Ink.copy(0.75f), fontSize = 13.sp)
                             }
                         }
                     } else {
@@ -483,14 +491,14 @@ private fun LibraryScreen(
                                 contentPadding = PaddingValues(12.dp)
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Rounded.QueueMusic, null, tint = Color.White, modifier = Modifier.size(28.dp))
+                                    Icon(Icons.Rounded.QueueMusic, null, tint = Ink, modifier = Modifier.size(28.dp))
                                     Spacer(Modifier.width(12.dp))
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(pl.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                                        Text("${plTracks.size} tracks • ${pl.category.uppercase()}", color = Color.White.copy(0.72f), fontSize = 12.sp)
+                                        Text(pl.name, color = Ink, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                        Text("${plTracks.size} tracks • ${pl.category.uppercase()}", color = Ink.copy(0.72f), fontSize = 12.sp)
                                     }
                                     IconButton(onClick = { viewModel.deletePlaylist(pl) }) {
-                                        Icon(Icons.Rounded.DeleteOutline, null, tint = Color.White.copy(0.7f))
+                                        Icon(Icons.Rounded.DeleteOutline, null, tint = Ink.copy(0.7f))
                                     }
                                 }
                             }
@@ -516,10 +524,10 @@ private fun LibraryScreen(
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 TrackArt(items.first(), size = 48, corner = 12)
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(name, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("${items.size} tracks", color = Color.White.copy(0.72f), fontSize = 12.sp)
+                                    Text(name, color = Ink, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text("${items.size} tracks", color = Ink.copy(0.72f), fontSize = 12.sp)
                                 }
-                                Icon(Icons.Rounded.ChevronRight, null, tint = Color.White.copy(0.7f))
+                                Icon(Icons.Rounded.ChevronRight, null, tint = Ink.copy(0.7f))
                             }
                         }
                     }
@@ -554,10 +562,10 @@ private fun TrackRowItem(track: Track, onClick: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             TrackArt(track, size = 48, corner = 12)
             Column(modifier = Modifier.weight(1f)) {
-                Text(track.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("${track.artist} • ${track.album}", color = Color.White.copy(0.72f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(track.title, color = Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("${track.artist} • ${track.album}", color = Ink.copy(0.72f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Text(formatMs(track.durationMs), color = Color.White.copy(0.68f), fontSize = 11.sp)
+            Text(formatMs(track.durationMs), color = Ink.copy(0.68f), fontSize = 11.sp)
         }
     }
 }
@@ -598,7 +606,7 @@ private fun NowPlayingSheet(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF061024))
+            .background(shade(0xFF061024))
             .pointerInput(Unit) {
                 detectVerticalDragGestures(
                     onDragStart = { dragAccum = 0f },
@@ -620,16 +628,16 @@ private fun NowPlayingSheet(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             // Pull handle indicator
-            Box(modifier = Modifier.width(42.dp).height(4.dp).clip(CircleShape).background(Color.White.copy(0.45f)))
+            Box(modifier = Modifier.width(42.dp).height(4.dp).clip(CircleShape).background(Ink.copy(0.45f)))
             Spacer(Modifier.height(10.dp))
 
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 LiquidGlassButton(onClick = onClose, size = 40.dp) {
-                    Icon(Icons.Rounded.KeyboardArrowDown, "Close", tint = Color.White)
+                    Icon(Icons.Rounded.KeyboardArrowDown, "Close", tint = Ink)
                 }
                 Text(
                     text = track.album,
-                    color = Color.White.copy(0.85f),
+                    color = Ink.copy(0.85f),
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
@@ -638,10 +646,10 @@ private fun NowPlayingSheet(
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     LiquidGlassButton(onClick = { showMeta = true }, size = 40.dp) {
-                        Icon(Icons.Rounded.Info, "Metadata", tint = Color.White, modifier = Modifier.size(19.dp))
+                        Icon(Icons.Rounded.Info, "Metadata", tint = Ink, modifier = Modifier.size(19.dp))
                     }
                     LiquidGlassButton(onClick = { showLyrics = !showLyrics }, size = 40.dp, highlighted = showLyrics) {
-                        Icon(if (showLyrics) Icons.Rounded.Album else Icons.Rounded.Lyrics, "Lyrics", tint = if (showLyrics) Color(0xFF0A1B3D) else Color.White)
+                        Icon(if (showLyrics) Icons.Rounded.Album else Icons.Rounded.Lyrics, "Lyrics", tint = if (showLyrics) shade(0xFF0A1B3D) else Ink)
                     }
                 }
             }
@@ -665,16 +673,16 @@ private fun NowPlayingSheet(
                                 val active = i == activeLyricIdx
                                 Text(
                                     text = lyrics[i].text,
-                                    color = if (active) Color.White else Color.White.copy(alpha = 0.42f),
+                                    color = if (active) Ink else Ink.copy(alpha = 0.42f),
                                     fontSize = if (active) 23.sp else 17.sp,
                                     fontWeight = if (active) FontWeight.ExtraBold else FontWeight.SemiBold,
                                     modifier = Modifier.clickable { viewModel.seekTo(lyrics[i].timeMs) }
                                 )
                             }
                         } else if (!plainLyrics.isNullOrBlank()) {
-                            item { Text(plainLyrics!!, color = Color.White.copy(0.9f), fontSize = 16.sp, lineHeight = 26.sp) }
+                            item { Text(plainLyrics!!, color = Ink.copy(0.9f), fontSize = 16.sp, lineHeight = 26.sp) }
                         } else {
-                            item { Text("No synced lyrics found for this track yet.", color = Color.White.copy(0.75f)) }
+                            item { Text("No synced lyrics found for this track yet.", color = Ink.copy(0.75f)) }
                         }
                     }
                 }
@@ -689,11 +697,11 @@ private fun NowPlayingSheet(
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         TrackArt(track, size = 104, corner = 20)
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(track.title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(track.title, color = Ink, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             Spacer(Modifier.height(4.dp))
                             Text(
                                 text = track.artist,
-                                color = Color.White.copy(0.84f),
+                                color = Ink.copy(0.84f),
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Medium,
                                 maxLines = 1,
@@ -715,43 +723,43 @@ private fun NowPlayingSheet(
                                     .width(4.dp)
                                     .height((3f + v * 22f).dp)
                                     .clip(CircleShape)
-                                    .background(Color.White.copy(alpha = 0.45f + v * 0.55f))
+                                    .background(Ink.copy(alpha = 0.45f + v * 0.55f))
                             )
                         }
                     }
                     Spacer(Modifier.height(16.dp))
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(formatMs(pos), color = Color.White.copy(0.9f), fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                        Text("-${formatMs(max(0L, dur - pos))}", color = Color.White.copy(0.9f), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                        Text(formatMs(pos), color = Ink.copy(0.9f), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                        Text("-${formatMs(max(0L, dur - pos))}", color = Ink.copy(0.9f), fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     }
                     Slider(
                         value = if (dur > 0) (pos.toFloat() / dur.toFloat()).coerceIn(0f, 1f) else 0f,
                         onValueChange = { viewModel.seekTo((it * dur).toLong()) },
                         colors = SliderDefaults.colors(
-                            thumbColor = Color.White,
-                            activeTrackColor = Color.White,
-                            inactiveTrackColor = Color.White.copy(alpha = 0.30f)
+                            thumbColor = Ink,
+                            activeTrackColor = Ink,
+                            inactiveTrackColor = Ink.copy(alpha = 0.30f)
                         )
                     )
                     Spacer(Modifier.height(8.dp))
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { viewModel.toggleShuffle() }) {
-                            Icon(Icons.Rounded.Shuffle, "Shuffle", tint = if (shuffle) Color.White else Color.White.copy(0.55f))
+                            Icon(Icons.Rounded.Shuffle, "Shuffle", tint = if (shuffle) Ink else Ink.copy(0.55f))
                         }
                         IconButton(onClick = { viewModel.previous() }) {
-                            Icon(Icons.Rounded.SkipPrevious, "Previous", tint = Color.White, modifier = Modifier.size(34.dp))
+                            Icon(Icons.Rounded.SkipPrevious, "Previous", tint = Ink, modifier = Modifier.size(34.dp))
                         }
                         IconButton(onClick = { viewModel.togglePlayPause() }) {
-                            Icon(if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Play/Pause", tint = Color.White, modifier = Modifier.size(40.dp))
+                            Icon(if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Play/Pause", tint = Ink, modifier = Modifier.size(40.dp))
                         }
                         IconButton(onClick = { viewModel.next() }) {
-                            Icon(Icons.Rounded.SkipNext, "Next", tint = Color.White, modifier = Modifier.size(34.dp))
+                            Icon(Icons.Rounded.SkipNext, "Next", tint = Ink, modifier = Modifier.size(34.dp))
                         }
                         IconButton(onClick = { viewModel.toggleFavorite(track) }) {
                             Icon(
                                 if (track.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                                 "Favorite",
-                                tint = if (track.isFavorite) Color(0xFFFF80AB) else Color.White
+                                tint = if (track.isFavorite) Color(0xFFFF80AB) else Ink
                             )
                         }
                     }
@@ -759,25 +767,25 @@ private fun NowPlayingSheet(
             }
 
             Spacer(Modifier.weight(1f))
-            Text("Swipe down to minimize • Swipe up for queue", color = Color.White.copy(0.55f), fontSize = 11.sp)
+            Text("Swipe down to minimize • Swipe up for queue", color = Ink.copy(0.55f), fontSize = 11.sp)
         }
 
         if (showMeta) {
             Box(
-                modifier = Modifier.fillMaxSize().background(Color(0x99030714)).clickable { showMeta = false },
+                modifier = Modifier.fillMaxSize().background(shade(0x99030714)).clickable { showMeta = false },
                 contentAlignment = Alignment.Center
             ) {
                 LiquidGlassPanel(modifier = Modifier.fillMaxWidth(0.88f), cornerRadius = 26.dp) {
-                    Text("Track Metadata", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text("Track Metadata", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(10.dp))
-                    Text("Title: ${track.title}", color = Color.White.copy(0.9f), fontSize = 13.sp)
-                    Text("Artist: ${track.artist}", color = Color.White.copy(0.9f), fontSize = 13.sp)
-                    Text("Album: ${track.album}", color = Color.White.copy(0.9f), fontSize = 13.sp)
-                    Text("Genre: ${track.genre}", color = Color.White.copy(0.9f), fontSize = 13.sp)
-                    Text("Year: ${if (track.year > 0) track.year else "—"}", color = Color.White.copy(0.9f), fontSize = 13.sp)
-                    Text("Format: ${track.mimeType} • ${"%.1f".format(track.sizeBytes / 1048576.0)} MB", color = Color.White.copy(0.9f), fontSize = 13.sp)
-                    Text("Folder: ${track.folder}", color = Color.White.copy(0.9f), fontSize = 13.sp)
-                    Text("Plays: ${track.playCount}", color = Color.White.copy(0.9f), fontSize = 13.sp)
+                    Text("Title: ${track.title}", color = Ink.copy(0.9f), fontSize = 13.sp)
+                    Text("Artist: ${track.artist}", color = Ink.copy(0.9f), fontSize = 13.sp)
+                    Text("Album: ${track.album}", color = Ink.copy(0.9f), fontSize = 13.sp)
+                    Text("Genre: ${track.genre}", color = Ink.copy(0.9f), fontSize = 13.sp)
+                    Text("Year: ${if (track.year > 0) track.year else "—"}", color = Ink.copy(0.9f), fontSize = 13.sp)
+                    Text("Format: ${track.mimeType} • ${"%.1f".format(track.sizeBytes / 1048576.0)} MB", color = Ink.copy(0.9f), fontSize = 13.sp)
+                    Text("Folder: ${track.folder}", color = Ink.copy(0.9f), fontSize = 13.sp)
+                    Text("Plays: ${track.playCount}", color = Ink.copy(0.9f), fontSize = 13.sp)
                 }
             }
         }
@@ -788,11 +796,11 @@ private fun NowPlayingSheet(
 private fun QueueSheet(viewModel: PlayerViewModel, onClose: () -> Unit) {
     val queue by viewModel.queue.collectAsState()
     val current by viewModel.currentTrack.collectAsState()
-    Box(modifier = Modifier.fillMaxSize().background(Color(0xEE07122B)).statusBarsPadding().navigationBarsPadding()) {
+    Box(modifier = Modifier.fillMaxSize().background(shade(0xEE07122B)).statusBarsPadding().navigationBarsPadding()) {
         Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Up Next (${queue.size})", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                LiquidGlassButton(onClick = onClose, size = 40.dp) { Icon(Icons.Rounded.Close, "Close", tint = Color.White) }
+                Text("Up Next (${queue.size})", color = Ink, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                LiquidGlassButton(onClick = onClose, size = 40.dp) { Icon(Icons.Rounded.Close, "Close", tint = Ink) }
             }
             Spacer(Modifier.height(12.dp))
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -806,17 +814,17 @@ private fun QueueSheet(viewModel: PlayerViewModel, onClose: () -> Unit) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TrackArt(t, size = 40, corner = 10)
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(t.title, color = if (active) Color.White else Color.White.copy(0.85f), fontWeight = if (active) FontWeight.ExtraBold else FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(t.artist, color = Color.White.copy(0.65f), fontSize = 11.sp, maxLines = 1)
+                                Text(t.title, color = if (active) Ink else Ink.copy(0.85f), fontWeight = if (active) FontWeight.ExtraBold else FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(t.artist, color = Ink.copy(0.65f), fontSize = 11.sp, maxLines = 1)
                             }
                             IconButton(onClick = { viewModel.moveQueueItem(idx, idx - 1) }, enabled = idx > 0, modifier = Modifier.size(30.dp)) {
-                                Icon(Icons.Rounded.ArrowUpward, "Move up", tint = if (idx > 0) Color.White else Color.White.copy(0.25f), modifier = Modifier.size(18.dp))
+                                Icon(Icons.Rounded.ArrowUpward, "Move up", tint = if (idx > 0) Ink else Ink.copy(0.25f), modifier = Modifier.size(18.dp))
                             }
                             IconButton(onClick = { viewModel.moveQueueItem(idx, idx + 1) }, enabled = idx < queue.lastIndex, modifier = Modifier.size(30.dp)) {
-                                Icon(Icons.Rounded.ArrowDownward, "Move down", tint = if (idx < queue.lastIndex) Color.White else Color.White.copy(0.25f), modifier = Modifier.size(18.dp))
+                                Icon(Icons.Rounded.ArrowDownward, "Move down", tint = if (idx < queue.lastIndex) Ink else Ink.copy(0.25f), modifier = Modifier.size(18.dp))
                             }
                             IconButton(onClick = { viewModel.removeFromQueue(idx) }, modifier = Modifier.size(30.dp)) {
-                                Icon(Icons.Rounded.Close, "Remove", tint = Color.White.copy(0.65f), modifier = Modifier.size(16.dp))
+                                Icon(Icons.Rounded.Close, "Remove", tint = Ink.copy(0.65f), modifier = Modifier.size(16.dp))
                             }
                         }
                     }
@@ -836,11 +844,11 @@ private fun EqualizerScreen(viewModel: PlayerViewModel) {
             LiquidGlassPanel(modifier = Modifier.fillMaxWidth()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Hardware AudioEffect DSP", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        Text("Hardware AudioEffect DSP", color = Ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                         Text(
                             if (caps.hasEqualizer) "Active on ExoPlayer #${caps.attachedSessionId} (${caps.numBands} bands)"
                             else "Play a song to attach hardware DSP",
-                            color = Color.White.copy(0.8f), fontSize = 11.sp
+                            color = Ink.copy(0.8f), fontSize = 11.sp
                         )
                     }
                     Switch(checked = eq.enabled, onCheckedChange = { viewModel.updateEq(eq.copy(enabled = it)) })
@@ -853,7 +861,7 @@ private fun EqualizerScreen(viewModel: PlayerViewModel) {
                     val hz = caps.centerFreqHz.getOrNull(idx) ?: 1000
                     val label = if (hz >= 1000) "${hz / 1000}kHz" else "${hz}Hz"
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(label, color = Color.White, fontSize = 12.sp, modifier = Modifier.width(56.dp))
+                        Text(label, color = Ink, fontSize = 12.sp, modifier = Modifier.width(56.dp))
                         Slider(
                             value = mb.toFloat(),
                             onValueChange = { v ->
@@ -862,21 +870,21 @@ private fun EqualizerScreen(viewModel: PlayerViewModel) {
                             },
                             valueRange = caps.minMb.toFloat()..caps.maxMb.toFloat(),
                             modifier = Modifier.weight(1f),
-                            colors = SliderDefaults.colors(activeTrackColor = Color.White, thumbColor = Color.White)
+                            colors = SliderDefaults.colors(activeTrackColor = Ink, thumbColor = Ink)
                         )
-                        Text("${mb / 100}dB", color = Color.White.copy(0.75f), fontSize = 11.sp, modifier = Modifier.width(42.dp))
+                        Text("${mb / 100}dB", color = Ink.copy(0.75f), fontSize = 11.sp, modifier = Modifier.width(42.dp))
                     }
                 }
             }
         }
         item {
             LiquidGlassPanel(modifier = Modifier.fillMaxWidth()) {
-                Text("Bass Boost", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                Slider(value = eq.bassBoostStrength.toFloat(), onValueChange = { viewModel.updateEq(eq.copy(bassBoostStrength = it.toInt())) }, valueRange = 0f..1000f, colors = SliderDefaults.colors(activeTrackColor = Color.White, thumbColor = Color.White))
-                Text("Stereo Virtualizer", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                Slider(value = eq.virtualizerStrength.toFloat(), onValueChange = { viewModel.updateEq(eq.copy(virtualizerStrength = it.toInt())) }, valueRange = 0f..1000f, colors = SliderDefaults.colors(activeTrackColor = Color.White, thumbColor = Color.White))
-                Text("Preamp / Loudness", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                Slider(value = eq.preampMb.toFloat(), onValueChange = { viewModel.updateEq(eq.copy(preampMb = it.toInt())) }, valueRange = 0f..1200f, colors = SliderDefaults.colors(activeTrackColor = Color.White, thumbColor = Color.White))
+                Text("Bass Boost", color = Ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Slider(value = eq.bassBoostStrength.toFloat(), onValueChange = { viewModel.updateEq(eq.copy(bassBoostStrength = it.toInt())) }, valueRange = 0f..1000f, colors = SliderDefaults.colors(activeTrackColor = Ink, thumbColor = Ink))
+                Text("Stereo Virtualizer", color = Ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Slider(value = eq.virtualizerStrength.toFloat(), onValueChange = { viewModel.updateEq(eq.copy(virtualizerStrength = it.toInt())) }, valueRange = 0f..1000f, colors = SliderDefaults.colors(activeTrackColor = Ink, thumbColor = Ink))
+                Text("Preamp / Loudness", color = Ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Slider(value = eq.preampMb.toFloat(), onValueChange = { viewModel.updateEq(eq.copy(preampMb = it.toInt())) }, valueRange = 0f..1200f, colors = SliderDefaults.colors(activeTrackColor = Ink, thumbColor = Ink))
             }
         }
     }
@@ -893,8 +901,8 @@ private fun AiDjScreen(viewModel: PlayerViewModel, onOpenPlayer: () -> Unit) {
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
                 LiquidGlassCapsule(selected = true, onClick = { viewModel.autoOrganizeLibraryWithAi() }) {
-                    Icon(Icons.Rounded.Layers, null, tint = Color.White, modifier = Modifier.size(14.dp))
-                    Text("Auto-Organize Playlists", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Icon(Icons.Rounded.Layers, null, tint = Ink, modifier = Modifier.size(14.dp))
+                    Text("Auto-Organize Playlists", color = Ink, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }
             items(
@@ -905,8 +913,8 @@ private fun AiDjScreen(viewModel: PlayerViewModel, onOpenPlayer: () -> Unit) {
                 )
             ) { (label, prompt) ->
                 LiquidGlassCapsule(selected = false, onClick = { viewModel.askAi(prompt) }) {
-                    Icon(Icons.Rounded.AutoAwesome, null, tint = Color.White, modifier = Modifier.size(14.dp))
-                    Text(label, color = Color.White, fontSize = 12.sp)
+                    Icon(Icons.Rounded.AutoAwesome, null, tint = Ink, modifier = Modifier.size(14.dp))
+                    Text(label, color = Ink, fontSize = 12.sp)
                 }
             }
         }
@@ -914,23 +922,23 @@ private fun AiDjScreen(viewModel: PlayerViewModel, onOpenPlayer: () -> Unit) {
         LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(messages, key = { it.id }) { msg ->
                 LiquidGlassPanel(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp, contentPadding = PaddingValues(13.dp)) {
-                    Text(if (msg.isUser) "You" else "Aurelia AI DJ", color = Color.White.copy(0.72f), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text(if (msg.isUser) "You" else "Aurelia AI DJ", color = Ink.copy(0.72f), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(4.dp))
-                    Text(msg.text, color = Color.White, fontSize = 14.sp, lineHeight = 20.sp)
+                    Text(msg.text, color = Ink, fontSize = 14.sp, lineHeight = 20.sp)
                     if (msg.recommendedIds.isNotEmpty()) {
                         val recTracks = tracks.filter { it.id in msg.recommendedIds }
                         if (recTracks.isNotEmpty()) {
                             Spacer(Modifier.height(8.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 LiquidGlassCapsule(selected = true, onClick = { viewModel.playTrack(recTracks.first(), recTracks); onOpenPlayer() }) {
-                                    Icon(Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(16.dp))
-                                    Text("Play ${recTracks.size}", color = Color.White, fontSize = 12.sp)
+                                    Icon(Icons.Rounded.PlayArrow, null, tint = Ink, modifier = Modifier.size(16.dp))
+                                    Text("Play ${recTracks.size}", color = Ink, fontSize = 12.sp)
                                 }
                                 LiquidGlassCapsule(selected = false, onClick = {
                                     viewModel.createPlaylist(msg.suggestedPlaylistName ?: "AI Pick", recTracks.map { it.id }, "ai")
                                 }) {
-                                    Icon(Icons.Rounded.BookmarkAdd, null, tint = Color.White, modifier = Modifier.size(15.dp))
-                                    Text("Save", color = Color.White, fontSize = 12.sp)
+                                    Icon(Icons.Rounded.BookmarkAdd, null, tint = Ink, modifier = Modifier.size(15.dp))
+                                    Text("Save", color = Ink, fontSize = 12.sp)
                                 }
                             }
                         }
@@ -943,14 +951,14 @@ private fun AiDjScreen(viewModel: PlayerViewModel, onOpenPlayer: () -> Unit) {
             OutlinedTextField(
                 value = input,
                 onValueChange = { input = it },
-                placeholder = { Text(if (thinking) "Thinking..." else "Ask anything about music...", color = Color.White.copy(0.65f)) },
+                placeholder = { Text(if (thinking) "Thinking..." else "Ask anything about music...", color = Ink.copy(0.65f)) },
                 singleLine = true,
                 shape = RoundedCornerShape(22.dp),
-                colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White, focusedBorderColor = Color.White, unfocusedBorderColor = Color.White.copy(0.35f)),
+                colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Ink, unfocusedTextColor = Ink, focusedBorderColor = Ink, unfocusedBorderColor = Ink.copy(0.35f)),
                 modifier = Modifier.weight(1f)
             )
             LiquidGlassButton(onClick = { viewModel.askAi(input); input = "" }, size = 46.dp, highlighted = true) {
-                Icon(Icons.Rounded.Send, "Send", tint = Color(0xFF0A1D42))
+                Icon(Icons.Rounded.Send, "Send", tint = shade(0xFF0A1D42))
             }
         }
     }
@@ -968,12 +976,12 @@ private fun SettingsScreen(viewModel: PlayerViewModel) {
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
             LiquidGlassPanel(modifier = Modifier.fillMaxWidth()) {
-                Text("Liquid Glass Graphics Profile", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text("Liquid Glass Graphics Profile", color = Ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     GlassProfile.entries.forEach { p ->
                         LiquidGlassCapsule(selected = profile == p, onClick = { viewModel.setGlassProfile(p) }) {
-                            Text(p.label, color = Color.White, fontSize = 11.sp)
+                            Text(p.label, color = Ink, fontSize = 11.sp)
                         }
                     }
                 }
@@ -981,29 +989,29 @@ private fun SettingsScreen(viewModel: PlayerViewModel) {
         }
         item {
             LiquidGlassPanel(modifier = Modifier.fillMaxWidth()) {
-                Text("Gemini AI DJ (Auto-Model Discovery)", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text("Gemini AI DJ (Auto-Model Discovery)", color = Ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = keyDraft,
                     onValueChange = { keyDraft = it },
-                    label = { Text("Gemini API Key", color = Color.White.copy(0.75f)) },
+                    label = { Text("Gemini API Key", color = Ink.copy(0.75f)) },
                     singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White, focusedBorderColor = Color.White, unfocusedBorderColor = Color.White.copy(0.35f)),
+                    colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Ink, unfocusedTextColor = Ink, focusedBorderColor = Ink, unfocusedBorderColor = Ink.copy(0.35f)),
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = modelDraft,
                     onValueChange = { modelDraft = it },
-                    label = { Text("Preferred Model (auto-falls back if 404)", color = Color.White.copy(0.75f)) },
+                    label = { Text("Preferred Model (auto-falls back if 404)", color = Ink.copy(0.75f)) },
                     singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White, focusedBorderColor = Color.White, unfocusedBorderColor = Color.White.copy(0.35f)),
+                    colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Ink, unfocusedTextColor = Ink, focusedBorderColor = Ink, unfocusedBorderColor = Ink.copy(0.35f)),
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(10.dp))
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     LiquidGlassCapsule(selected = true, onClick = { viewModel.saveGeminiConfig(keyDraft, modelDraft) }) {
-                        Text("Save AI Config", color = Color.White, fontWeight = FontWeight.Bold)
+                        Text("Save AI Config", color = Ink, fontWeight = FontWeight.Bold)
                     }
                     if (savedNotice) {
                         Text("✓ Saved!", color = Color(0xFF69F0AE), fontWeight = FontWeight.Bold, fontSize = 13.sp)
@@ -1016,34 +1024,34 @@ private fun SettingsScreen(viewModel: PlayerViewModel) {
             val rgEnabled by viewModel.replayGainEnabled.collectAsState()
             val rgPreamp by viewModel.replayGainPreampDb.collectAsState()
             LiquidGlassPanel(modifier = Modifier.fillMaxWidth()) {
-                Text("Playback Polish (Crossfade & ReplayGain)", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text("Playback Polish (Crossfade & ReplayGain)", color = Ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(10.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Crossfade", color = Color.White.copy(0.85f), fontSize = 13.sp)
-                    Text(if (xfSec == 0) "Off" else "${xfSec}s", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text("Crossfade", color = Ink.copy(0.85f), fontSize = 13.sp)
+                    Text(if (xfSec == 0) "Off" else "${xfSec}s", color = Ink, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                 }
                 Slider(
                     value = xfSec.toFloat(),
                     onValueChange = { viewModel.setCrossfadeSeconds(it.toInt()) },
                     valueRange = 0f..12f,
                     steps = 11,
-                    colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color.White, inactiveTrackColor = Color.White.copy(0.28f))
+                    colors = SliderDefaults.colors(thumbColor = Ink, activeTrackColor = Ink, inactiveTrackColor = Ink.copy(0.28f))
                 )
                 Spacer(Modifier.height(8.dp))
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("ReplayGain Normalization", color = Color.White.copy(0.85f), fontSize = 13.sp)
+                    Text("ReplayGain Normalization", color = Ink.copy(0.85f), fontSize = 13.sp)
                     Switch(checked = rgEnabled, onCheckedChange = { viewModel.setReplayGainEnabled(it) })
                 }
                 if (rgEnabled) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Preamp", color = Color.White.copy(0.75f), fontSize = 12.sp)
-                        Text("${"%.1f".format(rgPreamp)} dB", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text("Preamp", color = Ink.copy(0.75f), fontSize = 12.sp)
+                        Text("${"%.1f".format(rgPreamp)} dB", color = Ink, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                     Slider(
                         value = rgPreamp,
                         onValueChange = { viewModel.setReplayGainPreampDb(it) },
                         valueRange = -6f..6f,
-                        colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color.White, inactiveTrackColor = Color.White.copy(0.28f))
+                        colors = SliderDefaults.colors(thumbColor = Ink, activeTrackColor = Ink, inactiveTrackColor = Ink.copy(0.28f))
                     )
                 }
             }

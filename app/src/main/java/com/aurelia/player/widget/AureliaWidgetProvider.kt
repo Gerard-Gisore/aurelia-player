@@ -19,6 +19,9 @@ object WidgetState {
     var artist: String = "Tap to play"
     var lyricLine: String = "♪ Synced lyrics will appear here"
     var isPlaying: Boolean = false
+    var favorite: Boolean = false
+    var device: String? = null
+    var lyricBlock: String = ""
     var trackUri: String? = null
     var lastArtUri: String? = null
     var cachedArt: Bitmap? = null
@@ -31,14 +34,21 @@ class AureliaWidgetProvider : AppWidgetProvider() {
         ids.forEach { updateSingle(context, manager, it) }
     }
 
+    override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: android.os.Bundle) {
+        updateSingle(context, manager, id)
+    }
+
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
         when (intent.action) {
-            ACTION_PREV, ACTION_TOGGLE, ACTION_NEXT -> WidgetState.onAction?.invoke(intent.action!!)
+            ACTION_PREV, ACTION_TOGGLE, ACTION_NEXT, ACTION_FAV, ACTION_SHUFFLE, ACTION_REPEAT -> WidgetState.onAction?.invoke(intent.action!!)
         }
     }
 
     companion object {
+        const val ACTION_FAV = "com.aurelia.player.ACTION_WIDGET_FAV"
+        const val ACTION_SHUFFLE = "com.aurelia.player.ACTION_WIDGET_SHUFFLE"
+        const val ACTION_REPEAT = "com.aurelia.player.ACTION_WIDGET_REPEAT"
         const val ACTION_PREV = "com.aurelia.player.ACTION_WIDGET_PREV"
         const val ACTION_TOGGLE = "com.aurelia.player.ACTION_WIDGET_TOGGLE"
         const val ACTION_NEXT = "com.aurelia.player.ACTION_WIDGET_NEXT"
@@ -96,6 +106,15 @@ class AureliaWidgetProvider : AppWidgetProvider() {
             views.setOnClickPendingIntent(R.id.widget_prev, pendingBroadcast(context, ACTION_PREV, 1))
             views.setOnClickPendingIntent(R.id.widget_play_pause, pendingBroadcast(context, ACTION_TOGGLE, 2))
             views.setOnClickPendingIntent(R.id.widget_next, pendingBroadcast(context, ACTION_NEXT, 3))
+
+            val large = manager.getAppWidgetOptions(widgetId).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT) >= 220
+            views.setInt(R.id.widget_lyric, "setMaxLines", if (large) 10 else 1)
+            if (large && WidgetState.lyricBlock.isNotBlank()) views.setTextViewText(R.id.widget_lyric, WidgetState.lyricBlock)
+            WidgetState.device?.let { views.setTextViewText(R.id.widget_artist, "${WidgetState.artist} • 🎧 $it") }
+            views.setTextViewText(R.id.widget_fav, if (WidgetState.favorite) "♥" else "♡")
+            views.setOnClickPendingIntent(R.id.widget_fav, pendingBroadcast(context, ACTION_FAV, 4))
+            views.setOnClickPendingIntent(R.id.widget_shuffle, pendingBroadcast(context, ACTION_SHUFFLE, 5))
+            views.setOnClickPendingIntent(R.id.widget_repeat, pendingBroadcast(context, ACTION_REPEAT, 6))
 
             manager.updateAppWidget(widgetId, views)
         }

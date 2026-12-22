@@ -66,6 +66,7 @@ dependencies {
     // Media3 / ExoPlayer + MediaSessionService (lockscreen, notification & Dynamic Island pill)
     implementation("androidx.media3:media3-exoplayer:1.4.1")
     implementation("androidx.media3:media3-session:1.4.1")
+    implementation("androidx.media3:media3-extractor:1.4.1")
     implementation("androidx.media3:media3-common:1.4.1")
 
     // Hilt DI

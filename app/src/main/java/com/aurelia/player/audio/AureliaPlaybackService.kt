@@ -2,6 +2,14 @@ package com.aurelia.player.audio
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.os.Bundle
+import kotlinx.coroutines.launch
+import androidx.media3.session.CommandButton
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
+import com.google.common.collect.ImmutableList
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -20,10 +28,15 @@ import javax.inject.Inject
  * Bluetooth/headset controls, and Android Dynamic Island / status-bar media pill.
  */
 @AndroidEntryPoint
+@OptIn(UnstableApi::class)
 class AureliaPlaybackService : MediaSessionService() {
 
     @Inject lateinit var dspController: AudioDspController
     @Inject lateinit var visualizerEngine: AudioVisualizerEngine
+
+    @Inject lateinit var statsDao: com.aurelia.player.data.TrackStatsDao
+    private val scope = kotlinx.coroutines.MainScope()
+    private val favCmd = SessionCommand("aurelia.FAVORITE", Bundle.EMPTY)
 
     private var mediaSession: MediaSession? = null
     private lateinit var player: ExoPlayer
@@ -60,7 +73,47 @@ class AureliaPlaybackService : MediaSessionService() {
 
         mediaSession = MediaSession.Builder(this, player)
             .setSessionActivity(openAppIntent)
+            .setCallback(quickTools)
             .build()
+    }
+
+    private val shuffleCmd = SessionCommand("aurelia.SHUFFLE", Bundle.EMPTY)
+    private val repeatCmd = SessionCommand("aurelia.REPEAT", Bundle.EMPTY)
+
+    private fun button(name: String, icon: Int, cmd: SessionCommand) =
+        CommandButton.Builder().setDisplayName(name).setIconResId(icon).setSessionCommand(cmd).build()
+
+    private fun buttons() = ImmutableList.of(
+        button("Favorite", android.R.drawable.btn_star, favCmd),
+        button(if (player.shuffleModeEnabled) "Shuffle on" else "Shuffle off", android.R.drawable.ic_menu_sort_by_size, shuffleCmd),
+        button(when (player.repeatMode) { Player.REPEAT_MODE_ONE -> "Repeat one"; Player.REPEAT_MODE_ALL -> "Repeat all"; else -> "Repeat off" },
+            android.R.drawable.ic_menu_rotate, repeatCmd)
+    )
+
+    private val quickTools = object : MediaSession.Callback {
+        override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult =
+            MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                .setAvailableSessionCommands(MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
+                    .add(favCmd).add(shuffleCmd).add(repeatCmd).build())
+                .setCustomLayout(buttons())
+                .build()
+
+        override fun onCustomCommand(
+            session: MediaSession, controller: MediaSession.ControllerInfo, customCommand: SessionCommand, args: Bundle
+        ): ListenableFuture<SessionResult> {
+            when (customCommand.customAction) {
+                favCmd.customAction -> player.currentMediaItem?.mediaId?.toLongOrNull()?.let { id ->
+                    scope.launch {
+                        val prev = statsDao.get(id) ?: com.aurelia.player.data.TrackStatsEntity(id)
+                        statsDao.upsert(prev.copy(isFavorite = !prev.isFavorite))
+                    }
+                }
+                shuffleCmd.customAction -> player.shuffleModeEnabled = !player.shuffleModeEnabled
+                repeatCmd.customAction -> player.repeatMode = (player.repeatMode + 2) % 3
+            }
+            session.setCustomLayout(buttons())
+            return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+        }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {

@@ -83,12 +83,39 @@ class AureliaPlaybackService : MediaSessionService() {
     private fun button(name: String, icon: Int, cmd: SessionCommand) =
         CommandButton.Builder().setDisplayName(name).setIconResId(icon).setSessionCommand(cmd).build()
 
-    private fun buttons() = ImmutableList.of(
-        button("Favorite", android.R.drawable.btn_star, favCmd),
-        button(if (player.shuffleModeEnabled) "Shuffle on" else "Shuffle off", android.R.drawable.ic_menu_sort_by_size, shuffleCmd),
-        button(when (player.repeatMode) { Player.REPEAT_MODE_ONE -> "Repeat one"; Player.REPEAT_MODE_ALL -> "Repeat all"; else -> "Repeat off" },
-            android.R.drawable.ic_menu_rotate, repeatCmd)
-    )
+    private var favorites = emptySet<Long>()
+    private var watching = false
+
+    private fun buttons(): ImmutableList<CommandButton> {
+        val fav = player.currentMediaItem?.mediaId?.toLongOrNull() in favorites
+        val (repeatName, repeatIcon) = when (player.repeatMode) {
+            Player.REPEAT_MODE_ONE -> "Repeat one" to com.aurelia.player.R.drawable.ic_aurelia_repeat_one
+            Player.REPEAT_MODE_ALL -> "Repeat all" to com.aurelia.player.R.drawable.ic_aurelia_repeat_all
+            else -> "Repeat off" to com.aurelia.player.R.drawable.ic_aurelia_repeat_off
+        }
+        return ImmutableList.of(
+            button(if (fav) "Unfavorite" else "Favorite", if (fav) com.aurelia.player.R.drawable.ic_aurelia_fav_on else com.aurelia.player.R.drawable.ic_aurelia_fav_off, favCmd),
+            button(if (player.shuffleModeEnabled) "Shuffle on" else "Shuffle off", if (player.shuffleModeEnabled) com.aurelia.player.R.drawable.ic_aurelia_shuffle_on else com.aurelia.player.R.drawable.ic_aurelia_shuffle_off, shuffleCmd),
+            button(repeatName, repeatIcon, repeatCmd)
+        )
+    }
+
+    private fun watch(session: MediaSession) {
+        if (watching) return
+        watching = true
+        player.addListener(object : Player.Listener {
+            override fun onEvents(p: Player, events: Player.Events) {
+                if (events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED, Player.EVENT_REPEAT_MODE_CHANGED))
+                    session.setCustomLayout(buttons())
+            }
+        })
+        scope.launch {
+            statsDao.observeAll().collect { stats ->
+                favorites = stats.filter { it.isFavorite }.map { it.trackId }.toSet()
+                session.setCustomLayout(buttons())
+            }
+        }
+    }
 
     private val quickTools = object : MediaSession.Callback {
         override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult =
@@ -97,6 +124,8 @@ class AureliaPlaybackService : MediaSessionService() {
                     .add(favCmd).add(shuffleCmd).add(repeatCmd).build())
                 .setCustomLayout(buttons())
                 .build()
+
+        override fun onPostConnect(session: MediaSession, controller: MediaSession.ControllerInfo) = watch(session)
 
         override fun onCustomCommand(
             session: MediaSession, controller: MediaSession.ControllerInfo, customCommand: SessionCommand, args: Bundle

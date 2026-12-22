@@ -20,6 +20,8 @@ object WidgetState {
     var lyricLine: String = "♪ Synced lyrics will appear here"
     var isPlaying: Boolean = false
     var favorite: Boolean = false
+    var shuffle: Boolean = false
+    var repeat: Int = 0
     var device: String? = null
     var lyricBlock: String = ""
     var trackUri: String? = null
@@ -114,6 +116,12 @@ class AureliaWidgetProvider : AppWidgetProvider() {
             views.setOnClickPendingIntent(R.id.widget_fav, pendingBroadcast(context, ACTION_FAV, 4))
             views.setOnClickPendingIntent(R.id.widget_shuffle, pendingBroadcast(context, ACTION_SHUFFLE, 5))
             views.setOnClickPendingIntent(R.id.widget_repeat, pendingBroadcast(context, ACTION_REPEAT, 6))
+
+            val on = 0xFF6EC6FF.toInt()
+            val off = 0x80FFFFFF.toInt()
+            views.setTextColor(R.id.widget_shuffle, if (WidgetState.shuffle) on else off)
+            views.setTextColor(R.id.widget_repeat, if (WidgetState.repeat == 0) off else on)
+            views.setTextViewText(R.id.widget_repeat, if (WidgetState.repeat == 1) "↻1" else "↻")
 
             manager.updateAppWidget(widgetId, views)
         }

@@ -109,6 +109,10 @@ class GeminiService @Inject constructor() {
                 put("generationConfig", JSONObject().put("temperature", 0.72).put("maxOutputTokens", 1400))
             }
 
+            if (payload.toString().contains("strictly JSON")) {
+                val cfg = payload.optJSONObject("generationConfig") ?: JSONObject()
+                payload.put("generationConfig", cfg.put("responseMimeType", "application/json").put("maxOutputTokens", 16384))
+            }
             val req = Request.Builder()
                 .url("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$key")
                 .addHeader("x-goog-api-key", key)
@@ -120,13 +124,9 @@ class GeminiService @Inject constructor() {
                     val body = resp.body?.string().orEmpty()
                     if (resp.isSuccessful) {
                         val root = JSONObject(body)
-                        val text = root.optJSONArray("candidates")
-                            ?.optJSONObject(0)
-                            ?.optJSONObject("content")
-                            ?.optJSONArray("parts")
-                            ?.optJSONObject(0)
-                            ?.optString("text")
-                            .orEmpty()
+                        val parts = root.optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")
+                        val text = (0 until (parts?.length() ?: 0)).mapNotNull { parts?.optJSONObject(it) }
+                            .filterNot { it.optBoolean("thought") }.joinToString("") { it.optString("text") }
                         if (text.isNotBlank()) {
                             cachedWorkingModel = model
                             return Result.success(text)

@@ -76,17 +76,35 @@ class LyricsService @Inject constructor(
         }
     }.getOrNull()
 
-    /** Wikipedia summary, kept on the device after the first lookup. */
+    /** Wikipedia summary; tries shorter names before giving up. Only real results are cached. */
     suspend fun about(query: String): String = withContext(Dispatchers.IO) {
         val prefs = context.getSharedPreferences("aurelia_about", 0)
-        prefs.getString(query, null) ?: runCatching {
-            val url = "https://en.wikipedia.org/w/api.php?action=query&format=json&prop=extracts&exintro=1&explaintext=1&generator=search&gsrlimit=1&gsrsearch=" + URLEncoder.encode(query, "UTF-8")
-            client.newCall(Request.Builder().url(url).header("User-Agent", "AureliaPlayer/1.0").build()).execute().use { r ->
-                val pages = JSONObject(r.body?.string().orEmpty()).getJSONObject("query").getJSONObject("pages")
-                val page = pages.getJSONObject(pages.keys().next())
-                "${page.getString("title")}\n\n${page.getString("extract")}\n\nSource: Wikipedia"
+        prefs.getString(query, null)?.let { return@withContext it }
+        val kind = if (query.endsWith(" album")) "album" else "musician"
+        val full = query.removeSuffix(" album").removeSuffix(" musician")
+        val short = full.substringBefore("(").substringBefore(":").substringBefore("[").trim()
+        var failure: String? = null
+        for (q in listOf(query, "$short $kind", short).distinct()) {
+            try {
+                val url = "https://en.wikipedia.org/w/api.php?action=query&format=json&prop=extracts&exintro=1&explaintext=1&generator=search&gsrlimit=5&gsrsearch=" + URLEncoder.encode(q, "UTF-8")
+                client.newCall(Request.Builder().url(url).header("User-Agent", "AureliaPlayer/1.0 (Android)").build()).execute().use { r ->
+                    if (!r.isSuccessful) failure = "Wikipedia answered HTTP ${r.code}." else {
+                        val pages = JSONObject(r.body?.string().orEmpty()).optJSONObject("query")?.optJSONObject("pages")
+                        val word = short.split(" ").first()
+                        val hit = pages?.keys()?.asSequence()?.map { pages.getJSONObject(it) }?.sortedBy { it.optInt("index") }
+                            ?.firstOrNull { it.optString("title").contains(word, true) }
+                        if (hit != null) {
+                            val text = "${hit.getString("title")}\n\n${hit.optString("extract")}\n\nSource: Wikipedia"
+                            prefs.edit().putString(query, text).apply()
+                            return@withContext text
+                        }
+                    }
+                }
+            } catch (e: java.io.IOException) {
+                failure = "Could not reach Wikipedia: ${e.message}"
             }
-        }.getOrNull()?.also { prefs.edit().putString(query, it).apply() } ?: "Nothing found. Check your connection and try again."
+        }
+        failure ?: "Wikipedia has no matching page for this one."
     }
 
     private suspend fun fetchLrclib(track: Track): String? = withContext(Dispatchers.IO) {

@@ -200,8 +200,8 @@ class PlayerViewModel @Inject constructor(
             controller = mc
             mc.repeatMode = _repeatMode.value
             mc.addListener(object : Player.Listener {
-                override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) { _shuffleEnabled.value = shuffleModeEnabled }
-                override fun onRepeatModeChanged(repeatMode: Int) { _repeatMode.value = repeatMode }
+                override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) { _shuffleEnabled.value = shuffleModeEnabled; WidgetState.shuffle = shuffleModeEnabled; AureliaWidgetProvider.updateAll(getApplication()) }
+                override fun onRepeatModeChanged(repeatMode: Int) { _repeatMode.value = repeatMode; WidgetState.repeat = repeatMode; AureliaWidgetProvider.updateAll(getApplication()) }
                 override fun onIsPlayingChanged(playing: Boolean) {
                     _isPlaying.value = playing
                     WidgetState.isPlaying = playing

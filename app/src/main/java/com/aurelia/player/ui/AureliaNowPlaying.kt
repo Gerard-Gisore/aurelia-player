@@ -810,8 +810,8 @@ private fun SyncedLyricsPanel(
                 LiquidGlassButton(onClick = { onFontSizeDelta(2f) }, size = 32.dp) {
                     Icon(Icons.Rounded.TextIncrease, "Larger", tint = AureliaPalette.inkPrimary, modifier = Modifier.size(16.dp))
                 }
-                LiquidGlassButton(onClick = onTranslate, size = 32.dp, highlighted = translatedLyrics.isNotEmpty() || translating) {
-                    Icon(Icons.Rounded.Translate, "Translate lyrics", tint = if (translatedLyrics.isNotEmpty()) Color(0xFF0A1729) else AureliaPalette.inkPrimary, modifier = Modifier.size(16.dp))
+                LiquidGlassButton(onClick = onTranslate, size = 32.dp, highlighted = translatedLines.isNotEmpty() || translating) {
+                    Icon(Icons.Rounded.Translate, "Translate lyrics", tint = if (translatedLines.isNotEmpty()) Color(0xFF0A1729) else AureliaPalette.inkPrimary, modifier = Modifier.size(16.dp))
                 }
                 LiquidGlassButton(onClick = onManualSearch, size = 32.dp) {
                     Icon(Icons.Rounded.Search, "Search lyrics", tint = AureliaPalette.inkPrimary, modifier = Modifier.size(16.dp))

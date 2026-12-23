@@ -73,6 +73,14 @@ object AureliaUiPrefs {
     var hiddenHomeSections by mutableStateOf(emptySet<String>())
     var customEqPresets by mutableStateOf(emptyList<EqPresetDef>())
 
+    // v3.4.0 Optical Glass, Custom Background & Connected Services
+    var customBgPath by mutableStateOf<String?>(null)
+    var bgBlurDp by mutableStateOf(18f)
+    var glassRefraction by mutableStateOf(0.72f)
+    var spotifyClientId by mutableStateOf("")
+    var ytMusicHelperEnabled by mutableStateOf(false)
+    var autoEnrichEnabled by mutableStateOf(true)
+
     fun ensureLoaded(context: Context) {
         if (loaded) return
         loaded = true
@@ -93,6 +101,13 @@ object AureliaUiPrefs {
         gestureHintsSeen = p.getBoolean("hints_seen", false)
         hiddenHomeSections = p.getStringSet("hidden_home", emptySet())?.toSet() ?: emptySet()
         customEqPresets = loadCustomPresets(p.getString("custom_eq", "[]").orEmpty())
+
+        customBgPath = p.getString("custom_bg_path", null)?.takeIf { it.isNotBlank() }
+        bgBlurDp = p.getFloat("bg_blur_dp", 18f).coerceIn(0f, 48f)
+        glassRefraction = p.getFloat("glass_refraction", 0.72f).coerceIn(0f, 1f)
+        spotifyClientId = p.getString("spotify_client_id", "").orEmpty()
+        ytMusicHelperEnabled = p.getBoolean("yt_music_helper", false)
+        autoEnrichEnabled = p.getBoolean("auto_enrich", true)
     }
 
     fun persist(context: Context) {
@@ -108,6 +123,12 @@ object AureliaUiPrefs {
             .putBoolean("hints_seen", gestureHintsSeen)
             .putStringSet("hidden_home", hiddenHomeSections)
             .putString("custom_eq", saveCustomPresets(customEqPresets))
+            .putString("custom_bg_path", customBgPath)
+            .putFloat("bg_blur_dp", bgBlurDp.coerceIn(0f, 48f))
+            .putFloat("glass_refraction", glassRefraction.coerceIn(0f, 1f))
+            .putString("spotify_client_id", spotifyClientId.trim())
+            .putBoolean("yt_music_helper", ytMusicHelperEnabled)
+            .putBoolean("auto_enrich", autoEnrichEnabled)
             .apply()
     }
 

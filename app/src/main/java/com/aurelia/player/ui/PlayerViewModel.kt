@@ -22,7 +22,10 @@ import com.aurelia.player.data.*
 import com.aurelia.player.media.LyricLine
 import com.aurelia.player.media.LyricsCandidate
 import com.aurelia.player.media.LyricsService
+import com.aurelia.player.media.EnrichedTrackMeta
 import com.aurelia.player.media.MediaStoreScanner
+import com.aurelia.player.media.MetadataEnricher
+import com.aurelia.player.media.RelatedArtistItem
 import com.aurelia.player.widget.AureliaWidgetProvider
 import com.aurelia.player.widget.WidgetState
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -65,13 +68,18 @@ class PlayerViewModel @Inject constructor(
     private val dspController: AudioDspController,
     private val visualizerEngine: AudioVisualizerEngine,
     private val geminiService: GeminiService,
-    private val lyricsService: LyricsService
+    private val lyricsService: LyricsService,
+    private val metadataEnricher: MetadataEnricher
 ) : AndroidViewModel(application) {
 
     private var controller: MediaController? = null
     private var lastSyncedLyric: String = ""
 
     private val _rawTracks = MutableStateFlow<List<Track>>(emptyList())
+    private val _enrichedMeta = MutableStateFlow<Map<Long, EnrichedTrackMeta>>(metadataEnricher.loadAllCached())
+    val enrichedMeta: StateFlow<Map<Long, EnrichedTrackMeta>> = _enrichedMeta
+    private val _enrichStatus = MutableStateFlow<String?>(null)
+    val enrichStatus: StateFlow<String?> = _enrichStatus
     private val _sortOrder = MutableStateFlow(SortOrder.RECENT)
     val sortOrder: StateFlow<SortOrder> = _sortOrder
 
@@ -79,12 +87,17 @@ class PlayerViewModel @Inject constructor(
     val searchQuery: StateFlow<String> = _searchQuery
 
     val tracks: StateFlow<List<Track>> = combine(
-        _rawTracks, statsDao.observeAll(), _sortOrder, _searchQuery
-    ) { raw, stats, sort, query ->
+        _rawTracks, statsDao.observeAll(), _enrichedMeta, _sortOrder, _searchQuery
+    ) { raw, stats, enriched, sort, query ->
         val statMap = stats.associateBy { it.trackId }
         val merged = raw.map { t ->
             val st = statMap[t.id]
+            val em = enriched[t.id]
+            val bestGenre = if (!MetadataEnricher.isGenericGenre(t.genre)) t.genre else em?.genre ?: t.genre
+            val bestYear = if (t.year > 0) t.year else (em?.releaseYear ?: 0)
             t.copy(
+                genre = bestGenre,
+                year = bestYear,
                 isFavorite = st?.isFavorite ?: false,
                 playCount = st?.playCount ?: 0,
                 lastPlayedAt = st?.lastPlayedAt ?: 0L
@@ -109,12 +122,17 @@ class PlayerViewModel @Inject constructor(
 
     /** Unfiltered library tracks merged with latest live stats for Home/Album/Artist pages. */
     val allTracks: StateFlow<List<Track>> = combine(
-        _rawTracks, statsDao.observeAll()
-    ) { raw, stats ->
+        _rawTracks, statsDao.observeAll(), _enrichedMeta
+    ) { raw, stats, enriched ->
         val statMap = stats.associateBy { it.trackId }
         raw.map { t ->
             val st = statMap[t.id]
+            val em = enriched[t.id]
+            val bestGenre = if (!MetadataEnricher.isGenericGenre(t.genre)) t.genre else em?.genre ?: t.genre
+            val bestYear = if (t.year > 0) t.year else (em?.releaseYear ?: 0)
             t.copy(
+                genre = bestGenre,
+                year = bestYear,
                 isFavorite = st?.isFavorite ?: false,
                 playCount = st?.playCount ?: 0,
                 lastPlayedAt = st?.lastPlayedAt ?: 0L
@@ -362,6 +380,9 @@ class PlayerViewModel @Inject constructor(
             statsDao.upsert(prev.copy(playCount = prev.playCount + 1, lastPlayedAt = System.currentTimeMillis()))
             extractAdaptiveAccent(track)
             loadLyricsFor(track)
+            if (AureliaUiPrefs.autoEnrichEnabled && (MetadataEnricher.isGenericGenre(track.genre) || track.year <= 0)) {
+                enrichTrack(track)
+            }
         }
     }
 
@@ -414,7 +435,15 @@ class PlayerViewModel @Inject constructor(
         } finally {
             runCatching { retriever.release() }
         }
+        val cachedMeta = _enrichedMeta.value[track.id] ?: metadataEnricher.getCachedMeta(track.id)
+        if (MetadataEnricher.isGenericGenre(genre) && !cachedMeta?.genre.isNullOrBlank()) {
+            genre = cachedMeta!!.genre!!
+        }
+        if (year <= 0 && (cachedMeta?.releaseYear ?: 0) > 0) {
+            year = cachedMeta!!.releaseYear
+        }
         val hasEmbedded = lyricsService.hasEmbeddedLyrics(track)
+        val savedSrc = lyricsService.getLyricsSource(track.id)
         TrackFileDetails(
             title = track.title,
             artist = track.artist,
@@ -433,7 +462,7 @@ class PlayerViewModel @Inject constructor(
             playCount = track.playCount,
             lastPlayedAt = track.lastPlayedAt,
             hasEmbeddedLyrics = hasEmbedded,
-            lyricsSource = if (_currentTrack.value?.id == track.id) _lyricsSource.value else null
+            lyricsSource = if (_currentTrack.value?.id == track.id) (_lyricsSource.value ?: savedSrc) else savedSrc
         )
     }
 
@@ -453,6 +482,59 @@ class PlayerViewModel @Inject constructor(
     }
 
     suspend fun about(query: String) = lyricsService.about(query)
+
+    suspend fun fetchRelatedArtists(artistName: String): List<RelatedArtistItem> {
+        val libArtists = _rawTracks.value.map { it.artist }.toSet()
+        return metadataEnricher.fetchRelatedArtists(artistName, libArtists)
+    }
+
+    fun enrichTrack(track: Track, force: Boolean = false) {
+        viewModelScope.launch {
+            val meta = metadataEnricher.enrichTrack(track, force = force) ?: return@launch
+            _enrichedMeta.value = _enrichedMeta.value + (track.id to meta)
+        }
+    }
+
+    fun enrichLibraryMetadata() {
+        if (_enrichStatus.value?.startsWith("Syncing") == true) return
+        viewModelScope.launch {
+            val targets = _rawTracks.value.filter { t ->
+                val cached = _enrichedMeta.value[t.id]
+                (MetadataEnricher.isGenericGenre(t.genre) && cached?.genre.isNullOrBlank()) ||
+                    (t.year <= 0 && (cached?.releaseYear ?: 0) <= 0)
+            }.take(120)
+            if (targets.isEmpty()) {
+                _enrichStatus.value = "All tracks already enriched!"
+                delay(2800)
+                _enrichStatus.value = null
+                return@launch
+            }
+            var updated = 0
+            targets.forEachIndexed { idx, t ->
+                _enrichStatus.value = "Syncing ${idx + 1}/${targets.size}…"
+                val res = metadataEnricher.enrichTrack(t, force = false)
+                if (res != null) {
+                    _enrichedMeta.value = _enrichedMeta.value + (t.id to res)
+                    updated++
+                }
+                delay(180)
+            }
+            _enrichStatus.value = "Enriched $updated tracks from iTunes"
+            delay(3500)
+            _enrichStatus.value = null
+        }
+    }
+
+    fun clearAllInfoCaches() {
+        lyricsService.clearAboutCache()
+        metadataEnricher.clearCaches()
+        _enrichedMeta.value = emptyMap()
+        viewModelScope.launch {
+            _enrichStatus.value = "Cleared bio & metadata caches"
+            delay(2800)
+            _enrichStatus.value = null
+        }
+    }
 
     fun adjustLyricsOffset(deltaMs: Long) {
         _lyricsOffsetMs.value = (_lyricsOffsetMs.value + deltaMs).coerceIn(-15_000L, 15_000L)
@@ -476,6 +558,7 @@ class PlayerViewModel @Inject constructor(
                 _plainLyrics.value = raw
             }
             _lyricsSource.value = source
+            lyricsService.saveLyricsSource(track.id, source)
         }
     }
 
@@ -487,15 +570,17 @@ class PlayerViewModel @Inject constructor(
             _lyricsSource.value = null
             val cached = if (forceRefresh) null else statsDao.get(track.id)?.cachedLyrics
             val detailed = if (!cached.isNullOrBlank()) {
+                val savedSrc = lyricsService.getLyricsSource(track.id) ?: "Saved offline"
                 com.aurelia.player.media.LyricsResult(
                     raw = cached,
-                    source = "Cached",
+                    source = savedSrc,
                     isSynced = lyricsService.parseLrc(cached).isNotEmpty()
                 )
             } else {
                 lyricsService.fetchLyricsDetailed(track)?.also {
                     val prev = statsDao.get(track.id) ?: TrackStatsEntity(track.id)
                     statsDao.upsert(prev.copy(cachedLyrics = it.raw))
+                    lyricsService.saveLyricsSource(track.id, it.source)
                 }
             }
 
@@ -720,11 +805,18 @@ class PlayerViewModel @Inject constructor(
                 tracks = _rawTracks.value,
                 currentTrack = _currentTrack.value
             )
+            val autoDraft = reply.autoCreatePlaylist
+            val finalText = if (autoDraft != null && autoDraft.trackIds.isNotEmpty()) {
+                createPlaylist(autoDraft.name, autoDraft.trackIds, autoDraft.category, autoDraft.description)
+                reply.text + "\n\nSaved playlist "${autoDraft.name}" (${autoDraft.trackIds.size} tracks) in Library → Playlists."
+            } else {
+                reply.text
+            }
             _aiMessages.value = _aiMessages.value + AiMessage(
                 isUser = false,
-                text = reply.text,
+                text = finalText,
                 recommendedIds = reply.recommendedIds,
-                suggestedPlaylistName = reply.suggestedPlaylistName
+                suggestedPlaylistName = autoDraft?.name ?: reply.suggestedPlaylistName
             )
             _aiThinking.value = false
         }

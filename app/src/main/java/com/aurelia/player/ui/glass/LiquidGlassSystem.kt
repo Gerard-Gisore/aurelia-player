@@ -55,28 +55,29 @@ import com.aurelia.player.ui.AureliaPalette
 import com.aurelia.player.ui.lightMode
 
 /**
- * Authentic Apple-inspired Liquid Glass material system.
+ * Next-Generation Optical Liquid Glass Material System (v3.4.0).
  *
- * Layered optical rendering:
- * 1. Neutral frosted body (obsidian-tinted in dark mode, milky crystalline in light mode)
- * 2. Subtle artwork-derived ambient color refraction
- * 3. Top internal specular sheen simulating curved glass curvature
- * 4. Optional slow light-caustic drift on MAXIMUM profile
- * 5. Crisp hairline Fresnel rim border (bright top-left, prism mid, soft bottom-right)
- * 6. Depth-aware soft shadow on elevated / floating tiers
+ * Inspired by Apple's 2025–2026 Liquid Glass material language:
+ * 1. Crystal-clear optical lensing body (true translucency over artwork/custom wallpaper)
+ * 2. Ambient color scattering & internal curved-surface depth gradient
+ * 3. Directional specular meniscus highlights along top & bottom edges
+ * 4. Chromatic-dispersion prism Fresnel rim (cyan / white / soft magenta glint)
+ * 5. Moving caustic sheen on floating & prominent hero tiers
+ * 6. Responsive spring-physics press feedback & edge illumination
  */
 val LocalGlassProfile = staticCompositionLocalOf { GlassProfile.MAXIMUM }
 val LocalAdaptiveAccent = staticCompositionLocalOf { Color(0xFF5DA9FF) }
 val LocalReducedMotion = staticCompositionLocalOf { false }
+val LocalGlassRefraction = staticCompositionLocalOf { 0.72f }
 
 enum class GlassTier {
-    /** Very quiet backdrop for dense list items & subtle groupings */
+    /** Ultra-quiet crystal layer for dense song lists & secondary metadata */
     SUBTLE,
-    /** Standard card/panel surface */
+    /** Balanced optical card surface */
     SURFACE,
-    /** Elevated floating bars (mini-player, bottom nav, chips) */
+    /** Elevated floating lens (mini-player, bottom nav, lyric pill, chips) */
     FLOATING,
-    /** Hero surfaces (Now Playing controls, splash emblem, featured Daily Mix) */
+    /** Hero liquid lens (Now Playing controls, splash emblem, featured card) */
     PROMINENT
 }
 
@@ -91,6 +92,7 @@ fun LiquidGlassPanel(
 ) {
     val profile = LocalGlassProfile.current
     val reducedMotion = LocalReducedMotion.current
+    val refraction = LocalGlassRefraction.current.coerceIn(0f, 1f)
     val accent by animateColorAsState(LocalAdaptiveAccent.current, tween(520), label = "glassAccent")
     val shape = RoundedCornerShape(cornerRadius)
     val isPerf = profile == GlassProfile.PERFORMANCE
@@ -99,45 +101,53 @@ fun LiquidGlassPanel(
     val shadowElevation = when {
         isPerf -> 0.dp
         tier == GlassTier.SUBTLE -> 0.dp
-        tier == GlassTier.SURFACE -> 4.dp
-        tier == GlassTier.FLOATING -> 14.dp
-        else -> 18.dp
+        tier == GlassTier.SURFACE -> 6.dp
+        tier == GlassTier.FLOATING -> 16.dp
+        else -> 22.dp
     }
 
-    val baseTopAlpha = when (tier) {
-        GlassTier.SUBTLE -> if (isLight) 0.56f else 0.08f
-        GlassTier.SURFACE -> if (isLight) 0.72f else 0.13f
-        GlassTier.FLOATING -> if (isLight) 0.84f else 0.22f
-        GlassTier.PROMINENT -> if (isLight) 0.88f else 0.24f
-    } * luminousBoost.coerceIn(0.6f, 1.35f)
+    // Crystal-clear optical opacity (lets the background wave / custom wallpaper shine through)
+    val darkTopAlpha = when (tier) {
+        GlassTier.SUBTLE -> 0.16f
+        GlassTier.SURFACE -> 0.22f
+        GlassTier.FLOATING -> 0.30f
+        GlassTier.PROMINENT -> 0.28f
+    } * luminousBoost.coerceIn(0.65f, 1.3f)
 
-    val baseBottomAlpha = when (tier) {
-        GlassTier.SUBTLE -> if (isLight) 0.42f else 0.06f
-        GlassTier.SURFACE -> if (isLight) 0.58f else 0.11f
-        GlassTier.FLOATING -> if (isLight) 0.76f else 0.34f
-        GlassTier.PROMINENT -> if (isLight) 0.78f else 0.38f
+    val darkBottomAlpha = when (tier) {
+        GlassTier.SUBTLE -> 0.12f
+        GlassTier.SURFACE -> 0.24f
+        GlassTier.FLOATING -> 0.38f
+        GlassTier.PROMINENT -> 0.40f
     }
 
-    val tintAlpha = when (tier) {
-        GlassTier.SUBTLE -> 0.03f
-        GlassTier.SURFACE -> if (isLight) 0.05f else 0.08f
-        GlassTier.FLOATING -> if (isLight) 0.07f else 0.11f
-        GlassTier.PROMINENT -> if (isLight) 0.09f else 0.15f
+    val lightTopAlpha = when (tier) {
+        GlassTier.SUBTLE -> 0.34f
+        GlassTier.SURFACE -> 0.46f
+        GlassTier.FLOATING -> 0.56f
+        GlassTier.PROMINENT -> 0.52f
+    } * luminousBoost.coerceIn(0.65f, 1.25f)
+
+    val lightBottomAlpha = when (tier) {
+        GlassTier.SUBTLE -> 0.22f
+        GlassTier.SURFACE -> 0.32f
+        GlassTier.FLOATING -> 0.44f
+        GlassTier.PROMINENT -> 0.38f
     }
 
-    val rimAlpha = when (tier) {
-        GlassTier.SUBTLE -> if (isLight) 0.55f else 0.16f
-        GlassTier.SURFACE -> if (isLight) 0.72f else 0.28f
-        GlassTier.FLOATING -> if (isLight) 0.88f else 0.42f
-        GlassTier.PROMINENT -> if (isLight) 0.92f else 0.48f
-    }
+    val rimStrength = when (tier) {
+        GlassTier.SUBTLE -> 0.42f
+        GlassTier.SURFACE -> 0.65f
+        GlassTier.FLOATING -> 0.88f
+        GlassTier.PROMINENT -> 0.96f
+    } * (0.45f + refraction * 0.55f)
 
     val drift = if (profile == GlassProfile.MAXIMUM && !reducedMotion && (tier == GlassTier.FLOATING || tier == GlassTier.PROMINENT)) {
         rememberInfiniteTransition(label = "glassDrift").animateFloat(
-            initialValue = 0.08f,
-            targetValue = 0.92f,
+            initialValue = 0.06f,
+            targetValue = 0.94f,
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 8500, easing = LinearEasing),
+                animation = tween(durationMillis = 9000, easing = LinearEasing),
                 repeatMode = RepeatMode.Reverse
             ),
             label = "driftX"
@@ -145,23 +155,32 @@ fun LiquidGlassPanel(
     } else null
 
     val topColor = if (isLight) {
-        Color.White.copy(alpha = baseTopAlpha.coerceIn(0f, 0.96f))
+        Color.White.copy(alpha = lightTopAlpha.coerceIn(0f, 0.86f))
     } else {
-        Color(0xFF1F2A3E).copy(alpha = (baseTopAlpha + 0.36f).coerceIn(0f, 0.78f))
+        Color(0xFF172336).copy(alpha = darkTopAlpha.coerceIn(0.08f, 0.60f))
     }
 
     val bottomColor = if (isLight) {
-        Color(0xFFEAF0F9).copy(alpha = baseBottomAlpha.coerceIn(0f, 0.94f))
+        Color(0xFFEDF4FF).copy(alpha = lightBottomAlpha.coerceIn(0f, 0.82f))
     } else {
-        Color(0xFF0A101D).copy(alpha = (baseBottomAlpha + 0.40f).coerceIn(0f, 0.82f))
+        Color(0xFF0A1220).copy(alpha = darkBottomAlpha.coerceIn(0.10f, 0.66f))
+    }
+
+    val prismCyan = Color(0xFF4BE6FF)
+    val prismViolet = Color(0xFFD778FF)
+    val tintAlpha = (0.06f + refraction * 0.10f) * when (tier) {
+        GlassTier.SUBTLE -> 0.45f
+        GlassTier.SURFACE -> 0.72f
+        GlassTier.FLOATING -> 0.95f
+        GlassTier.PROMINENT -> 1.15f
     }
 
     val shadowMod = if (shadowElevation > 0.dp) {
         Modifier.shadow(
             elevation = shadowElevation,
             shape = shape,
-            ambientColor = if (isLight) Color(0x280E1B2E) else Color(0x8802050B),
-            spotColor = if (isLight) Color(0x240E1B2E) else accent.copy(alpha = 0.22f)
+            ambientColor = if (isLight) Color(0x280E1B2E) else Color(0x9902050B),
+            spotColor = if (isLight) Color(0x28102A52) else accent.copy(alpha = 0.28f)
         )
     } else Modifier
 
@@ -171,73 +190,95 @@ fun LiquidGlassPanel(
             .clip(shape)
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(topColor, bottomColor)
+                    colors = listOf(topColor, Color.Transparent.copy(alpha = (topColor.alpha + bottomColor.alpha) * 0.42f), bottomColor)
                 )
             )
+            // Soft internal light transmission from top-left
             .background(
                 Brush.radialGradient(
                     colors = listOf(
-                        accent.copy(alpha = if (isPerf) tintAlpha * 0.6f else tintAlpha),
+                        Color.White.copy(alpha = if (isLight) 0.34f * refraction else 0.14f * refraction),
+                        accent.copy(alpha = if (isPerf) tintAlpha * 0.5f else tintAlpha),
                         Color.Transparent
                     ),
-                    center = Offset(120f, 40f),
-                    radius = 520f
+                    center = Offset(90f, 30f),
+                    radius = 560f
                 )
             )
             .drawWithContent {
                 drawContent()
                 val cr = CornerRadius(cornerRadius.toPx())
 
-                // Subtle internal curved-glass specular sheen along top edge
                 if (!isPerf) {
+                    // Curved-lens top meniscus sheen
                     drawRoundRect(
                         brush = Brush.verticalGradient(
-                            0.0f to Color.White.copy(alpha = if (isLight) 0.55f else 0.14f),
-                            0.18f to Color.White.copy(alpha = if (isLight) 0.16f else 0.03f),
-                            0.45f to Color.Transparent
+                            0.0f to Color.White.copy(alpha = if (isLight) 0.62f * (0.5f + refraction * 0.5f) else 0.26f * (0.5f + refraction * 0.5f)),
+                            0.12f to Color.White.copy(alpha = if (isLight) 0.20f else 0.06f),
+                            0.36f to Color.Transparent
                         ),
                         cornerRadius = cr
                     )
+
+                    // Bottom lens bounce reflection
+                    drawRoundRect(
+                        brush = Brush.verticalGradient(
+                            0.68f to Color.Transparent,
+                            0.94f to prismCyan.copy(alpha = 0.05f * refraction),
+                            1.0f to Color.White.copy(alpha = if (isLight) 0.30f else 0.12f * refraction)
+                        ),
+                        cornerRadius = cr
+                    )
+
+                    // Subtle chromatic edge refraction band (top-right violet + bottom-left cyan)
+                    if (refraction > 0.08f && (tier == GlassTier.FLOATING || tier == GlassTier.PROMINENT || tier == GlassTier.SURFACE)) {
+                        val inset = 1.6.dp.toPx()
+                        if (size.width > inset * 6 && size.height > inset * 6) {
+                            drawRoundRect(
+                                brush = Brush.linearGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = 0.26f * rimStrength),
+                                        prismCyan.copy(alpha = 0.18f * refraction * (if (tier == GlassTier.PROMINENT) 1.2f else 0.85f)),
+                                        Color.Transparent,
+                                        prismViolet.copy(alpha = 0.17f * refraction * (if (tier == GlassTier.PROMINENT) 1.15f else 0.8f)),
+                                        Color.White.copy(alpha = 0.18f * rimStrength)
+                                    ),
+                                    start = Offset(0f, size.height),
+                                    end = Offset(size.width, 0f)
+                                ),
+                                topLeft = Offset(inset, inset),
+                                size = Size(size.width - inset * 2, size.height - inset * 2),
+                                cornerRadius = cr,
+                                style = Stroke(width = 2.6.dp.toPx())
+                            )
+                        }
+                    }
                 }
 
-                // Soft moving caustic sheen on hero / floating glass
+                // Moving caustic light glint on elevated / hero glass
                 drift?.let { d ->
                     drawRoundRect(
                         brush = Brush.radialGradient(
                             colors = listOf(
-                                Color.White.copy(alpha = if (isLight) 0.24f else 0.09f),
+                                Color.White.copy(alpha = if (isLight) 0.28f else 0.12f),
+                                prismCyan.copy(alpha = 0.05f * refraction),
                                 Color.Transparent
                             ),
                             center = Offset(size.width * d.value, 0f),
-                            radius = size.width * 0.52f + 1f
+                            radius = size.width * 0.56f + 1f
                         ),
                         cornerRadius = cr
                     )
                 }
 
-                // Subtle inner shadow bevel at bottom edge for perceived thickness
-                val inset = 1.dp.toPx()
-                if (!isPerf && size.width > inset * 4 && size.height > inset * 4) {
-                    drawRoundRect(
-                        brush = Brush.verticalGradient(
-                            0.0f to Color.Transparent,
-                            0.85f to Color.Transparent,
-                            1.0f to (if (isLight) Color(0x140E1B2E) else Color(0x38000000))
-                        ),
-                        topLeft = Offset(inset, inset),
-                        size = Size(size.width - inset * 2, size.height - inset * 2),
-                        cornerRadius = cr,
-                        style = Stroke(width = 1.2.dp.toPx())
-                    )
-                }
-
-                // Crisp hairline Fresnel rim border
+                // Crisp optical Fresnel outer rim (fine specular edge + prismatic dispersion)
                 val rimBrush = Brush.linearGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = rimAlpha),
-                        Color(0xFFD6E9FF).copy(alpha = rimAlpha * 0.42f),
-                        accent.copy(alpha = rimAlpha * 0.30f),
-                        Color.White.copy(alpha = rimAlpha * 0.52f)
+                        Color.White.copy(alpha = (0.78f * rimStrength).coerceIn(0f, 0.96f)),
+                        prismCyan.copy(alpha = (0.46f * refraction * rimStrength).coerceIn(0f, 0.72f)),
+                        Color.White.copy(alpha = (0.28f * rimStrength).coerceIn(0f, 0.65f)),
+                        prismViolet.copy(alpha = (0.42f * refraction * rimStrength).coerceIn(0f, 0.68f)),
+                        Color.White.copy(alpha = (0.62f * rimStrength).coerceIn(0f, 0.88f))
                     ),
                     start = Offset.Zero,
                     end = Offset(size.width, size.height)
@@ -245,7 +286,7 @@ fun LiquidGlassPanel(
                 drawRoundRect(
                     brush = rimBrush,
                     cornerRadius = cr,
-                    style = Stroke(width = if (isLight) 1.dp.toPx() else 0.9.dp.toPx())
+                    style = Stroke(width = if (tier == GlassTier.PROMINENT || tier == GlassTier.FLOATING) 1.15.dp.toPx() else 0.9.dp.toPx())
                 )
             }
             .padding(contentPadding)
@@ -263,35 +304,46 @@ fun LiquidGlassCapsule(
     content: @Composable RowScope.() -> Unit
 ) {
     val accent by animateColorAsState(LocalAdaptiveAccent.current, tween(320), label = "capTint")
+    val refraction = LocalGlassRefraction.current.coerceIn(0f, 1f)
     val isLight = lightMode
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.94f else 1f,
-        animationSpec = spring(stiffness = 560f, dampingRatio = 0.78f),
+        targetValue = if (pressed) 0.93f else 1f,
+        animationSpec = spring(stiffness = 560f, dampingRatio = 0.72f),
         label = "capScale"
     )
 
     val bg by animateColorAsState(
         targetValue = when {
-            selected && isLight -> accent.copy(alpha = 0.22f)
-            selected -> accent.copy(alpha = 0.32f)
-            isLight -> Color.White.copy(alpha = 0.72f)
-            else -> Color.White.copy(alpha = 0.10f)
+            selected && isLight -> accent.copy(alpha = 0.24f)
+            selected -> accent.copy(alpha = 0.36f)
+            isLight -> Color.White.copy(alpha = 0.56f)
+            else -> Color.White.copy(alpha = 0.13f)
         },
         animationSpec = tween(220),
         label = "capBg"
     )
 
-    val borderTop = when {
-        selected -> Color.White.copy(alpha = if (isLight) 0.95f else 0.78f)
-        isLight -> Color.White.copy(alpha = 0.9f)
-        else -> Color.White.copy(alpha = 0.28f)
-    }
-    val borderBottom = when {
-        selected -> accent.copy(alpha = 0.65f)
-        isLight -> Color(0x1C0E1B2E)
-        else -> Color.White.copy(alpha = 0.08f)
+    val prismCyan = Color(0xFF4BE6FF)
+    val prismViolet = Color(0xFFD778FF)
+    val borderColors = when {
+        selected -> listOf(
+            Color.White.copy(alpha = 0.92f),
+            prismCyan.copy(alpha = 0.55f * refraction),
+            accent.copy(alpha = 0.70f)
+        )
+        isLight -> listOf(
+            Color.White.copy(alpha = 0.95f),
+            Color(0xFFD5E6FF).copy(alpha = 0.65f),
+            Color(0x220E1B2E)
+        )
+        else -> listOf(
+            Color.White.copy(alpha = 0.44f),
+            prismCyan.copy(alpha = 0.18f * refraction),
+            prismViolet.copy(alpha = 0.14f * refraction),
+            Color.White.copy(alpha = 0.16f)
+        )
     }
 
     Surface(
@@ -302,8 +354,8 @@ fun LiquidGlassCapsule(
         shape = CircleShape,
         color = bg,
         border = BorderStroke(
-            width = 0.9.dp,
-            brush = Brush.linearGradient(listOf(borderTop, borderBottom))
+            width = if (selected) 1.1.dp else 0.85.dp,
+            brush = Brush.linearGradient(borderColors)
         )
     ) {
         Row(
@@ -324,12 +376,13 @@ fun LiquidGlassButton(
     content: @Composable BoxScope.() -> Unit
 ) {
     val accent by animateColorAsState(LocalAdaptiveAccent.current, tween(320), label = "btnTint")
+    val refraction = LocalGlassRefraction.current.coerceIn(0f, 1f)
     val isLight = lightMode
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.89f else 1f,
-        animationSpec = spring(stiffness = 580f, dampingRatio = 0.72f),
+        targetValue = if (pressed) 0.88f else 1f,
+        animationSpec = spring(stiffness = 600f, dampingRatio = 0.70f),
         label = "btnScale"
     )
 
@@ -337,32 +390,33 @@ fun LiquidGlassButton(
         highlighted -> Brush.linearGradient(
             listOf(
                 Color.White.copy(alpha = 0.96f),
-                accent.copy(alpha = 0.88f)
+                accent.copy(alpha = 0.90f)
             )
         )
         isLight -> Brush.linearGradient(
             listOf(
-                Color.White.copy(alpha = 0.88f),
-                Color(0xFFE7EEF8).copy(alpha = 0.82f)
+                Color.White.copy(alpha = 0.72f),
+                Color(0xFFE3EEFF).copy(alpha = 0.56f)
             )
         )
         else -> Brush.linearGradient(
             listOf(
-                Color.White.copy(alpha = 0.18f),
-                Color.White.copy(alpha = 0.07f)
+                Color.White.copy(alpha = 0.24f),
+                Color.White.copy(alpha = 0.08f)
             )
         )
     }
 
     val shadowMod = if (highlighted) {
         Modifier.shadow(
-            elevation = 12.dp,
+            elevation = 14.dp,
             shape = CircleShape,
-            ambientColor = accent.copy(alpha = 0.4f),
-            spotColor = accent.copy(alpha = 0.45f)
+            ambientColor = accent.copy(alpha = 0.44f),
+            spotColor = accent.copy(alpha = 0.52f)
         )
     } else Modifier
 
+    val prismCyan = Color(0xFF4BE6FF)
     Box(
         modifier = modifier
             .size(size)
@@ -375,11 +429,12 @@ fun LiquidGlassButton(
                 drawCircle(
                     brush = Brush.linearGradient(
                         listOf(
-                            Color.White.copy(alpha = if (highlighted) 0.92f else if (isLight) 0.95f else 0.42f),
-                            if (isLight && !highlighted) Color(0x200E1B2E) else Color.White.copy(alpha = 0.10f)
+                            Color.White.copy(alpha = if (highlighted) 0.95f else if (isLight) 0.92f else 0.58f),
+                            prismCyan.copy(alpha = if (highlighted) 0.4f else 0.22f * refraction),
+                            if (isLight && !highlighted) Color(0x200E1B2E) else Color.White.copy(alpha = 0.16f)
                         )
                     ),
-                    style = Stroke(width = 0.9.dp.toPx())
+                    style = Stroke(width = 1.dp.toPx())
                 )
             }
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),

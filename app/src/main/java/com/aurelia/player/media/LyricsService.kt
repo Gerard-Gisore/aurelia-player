@@ -44,6 +44,19 @@ class LyricsService @Inject constructor(
         .readTimeout(15, TimeUnit.SECONDS)
         .build()
 
+    private val sourcePrefs by lazy { context.getSharedPreferences("aurelia_lyrics_src_v1", Context.MODE_PRIVATE) }
+
+    fun saveLyricsSource(trackId: Long, source: String) {
+        sourcePrefs.edit().putString("s_$trackId", source).apply()
+    }
+
+    fun getLyricsSource(trackId: Long): String? = sourcePrefs.getString("s_$trackId", null)
+
+    fun clearAboutCache() {
+        context.getSharedPreferences("aurelia_about_v2", 0).edit().clear().apply()
+        context.getSharedPreferences("aurelia_about", 0).edit().clear().apply()
+    }
+
     fun parseLrc(raw: String): List<LyricLine> {
         val regex = Regex("""\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?](.*)""")
         return raw.lines().mapNotNull { line ->
@@ -57,15 +70,8 @@ class LyricsService @Inject constructor(
         }.sortedBy { it.timeMs }
     }
 
-    /** Backwards-compatible wrapper used by existing callers. */
     suspend fun fetchLyrics(track: Track): String? = fetchLyricsDetailed(track)?.raw
 
-    /**
-     * Strict priority chain:
-     * 1. Embedded lyrics (ID3 USLT / Vorbis LYRICS)
-     * 2. Matching local .lrc sidecar file
-     * 3. Online providers (exact match LRCLIB -> verified search LRCLIB -> Lyrics.ovh)
-     */
     suspend fun fetchLyricsDetailed(track: Track): LyricsResult? = withContext(Dispatchers.IO) {
         embedded(track)?.let {
             return@withContext LyricsResult(raw = it, source = "Embedded Tag", isSynced = parseLrc(it).isNotEmpty())
@@ -82,7 +88,6 @@ class LyricsService @Inject constructor(
 
     fun hasEmbeddedLyrics(track: Track): Boolean = !embedded(track).isNullOrBlank()
 
-    /** Checks for matching .lrc file next to the audio file on device storage. */
     private fun findLocalLrc(track: Track): String? = runCatching {
         val uri = Uri.parse(track.uri)
         val audioPath = queryDataPath(uri) ?: return@runCatching null
@@ -110,7 +115,6 @@ class LyricsService @Inject constructor(
         }
     }.getOrNull()
 
-    /** Lyrics already inside the file (ID3 USLT, Vorbis LYRICS, or MP4 lyrics). */
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     private fun embedded(track: Track): String? = runCatching {
         val groups = androidx.media3.exoplayer.MetadataRetriever.retrieveMetadata(
@@ -157,7 +161,6 @@ class LyricsService @Inject constructor(
         }
     }.getOrNull()
 
-    /** Manual search returning verified candidate results from LRCLIB. */
     suspend fun searchCandidates(artist: String, title: String): List<LyricsCandidate> = withContext(Dispatchers.IO) {
         val query = listOf(artist.trim(), title.trim()).filter { it.isNotBlank() }.joinToString(" ")
         if (query.isBlank()) return@withContext emptyList()
@@ -165,7 +168,7 @@ class LyricsService @Inject constructor(
             val q = URLEncoder.encode(query, "UTF-8")
             val req = Request.Builder()
                 .url("https://lrclib.net/api/search?q=$q")
-                .header("User-Agent", "AureliaPlayer/3.3 (Android)")
+                .header("User-Agent", "AureliaPlayer/3.4 (Android)")
                 .build()
             client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@runCatching emptyList()
@@ -208,7 +211,7 @@ class LyricsService @Inject constructor(
         val exactUrl = "https://lrclib.net/api/get?track_name=$titleEnc&artist_name=$artistEnc&duration=$durSec"
 
         runCatching {
-            val req = Request.Builder().url(exactUrl).header("User-Agent", "AureliaPlayer/3.3 (Android)").build()
+            val req = Request.Builder().url(exactUrl).header("User-Agent", "AureliaPlayer/3.4 (Android)").build()
             client.newCall(req).execute().use { resp ->
                 if (resp.isSuccessful) {
                     val obj = JSONObject(resp.body?.string().orEmpty())
@@ -220,12 +223,11 @@ class LyricsService @Inject constructor(
             }
         }
 
-        // Fallback search with strict title + artist verification to prevent mismatched songs
         runCatching {
             val q = URLEncoder.encode("${track.artist} $cleanTitle", "UTF-8")
             val req = Request.Builder()
                 .url("https://lrclib.net/api/search?q=$q")
-                .header("User-Agent", "AureliaPlayer/3.3 (Android)")
+                .header("User-Agent", "AureliaPlayer/3.4 (Android)")
                 .build()
             client.newCall(req).execute().use { resp ->
                 if (resp.isSuccessful) {
@@ -256,52 +258,128 @@ class LyricsService @Inject constructor(
     }
 
     /**
-     * Wikipedia biography / album description lookup with stronger title-relevance filtering.
-     * Only verified results are cached; never invents content.
+     * Strict Wikipedia biography / album description lookup (v2 cache).
+     * Prevents:
+     * - Movies showing for albums (e.g. Romeo Must Die 2000 film vs Ruger album)
+     * - Wrong people showing for artists (e.g. Taylor Hanson vs Natalie Taylor)
+     * - Albums showing for bands (e.g. Blue Neighbourhood vs The Neighbourhood)
      */
     suspend fun about(query: String): String = withContext(Dispatchers.IO) {
-        val prefs = context.getSharedPreferences("aurelia_about", 0)
+        val prefs = context.getSharedPreferences("aurelia_about_v2", 0)
         prefs.getString(query, null)?.let { return@withContext it }
 
-        val kind = if (query.endsWith(" album")) "album" else "musician"
-        val full = query.removeSuffix(" album").removeSuffix(" musician").trim()
-        val short = full.substringBefore("(").substringBefore(":").substringBefore("[").trim()
-        val stopWords = setOf("the", "a", "an", "of", "and", "in", "on", "to", "for")
-        val meaningfulWords = short.lowercase().split(Regex("""\s+""")).filter { it.length >= 2 && it !in stopWords }
-        var failure: String? = null
+        val isAlbum = query.endsWith(" album")
+        val rawCore = query.removeSuffix(" album").removeSuffix(" musician").trim()
+        val shortCore = rawCore.substringBefore("(").substringBefore("[").substringBefore(":").trim()
+        val coreNorm = normalize(shortCore)
 
-        for (q in listOf(query, "$short $kind", short).distinct()) {
+        // Attempt to split album & artist hint if query has format "<album> | <artist> album"
+        val albumHint: String
+        val artistHint: String
+        if (isAlbum && rawCore.contains(" | ")) {
+            albumHint = normalize(rawCore.substringBefore(" | ").substringBefore("(").substringBefore("["))
+            artistHint = normalize(rawCore.substringAfter(" | "))
+        } else {
+            albumHint = coreNorm
+            artistHint = ""
+        }
+
+        val searchQueries = if (isAlbum && artistHint.isNotBlank()) {
+            val albClean = rawCore.substringBefore(" | ").substringBefore("(").trim()
+            val artClean = rawCore.substringAfter(" | ").trim()
+            listOf(
+                "$albClean $artClean album",
+                "$albClean (album)",
+                "$albClean album"
+            )
+        } else if (isAlbum) {
+            listOf("$shortCore (album)", "$shortCore album")
+        } else {
+            listOf("$shortCore (band)", "$shortCore (singer)", "$shortCore (musician)", shortCore)
+        }
+
+        val filmOrNonMusicReject = Regex(
+            """\b(action film|american film|british film|comedy film|drama film|horror film|thriller film|directed by|screenplay by|starring|television series|tv series|sitcom|novel by|video game|comic book|physician|doctor|surgeon|politician|footballer|basketball player|baseball player|cricketer|boxer|lawyer|attorney|professor|actor and director)\b""",
+            RegexOption.IGNORE_CASE
+        )
+
+        var failure: String? = null
+        for (q in searchQueries.distinct()) {
             try {
-                val url = "https://en.wikipedia.org/w/api.php?action=query&format=json&prop=extracts&exintro=1&explaintext=1&generator=search&gsrlimit=5&gsrsearch=" +
+                val url = "https://en.wikipedia.org/w/api.php?action=query&format=json&prop=extracts&exintro=1&explaintext=1&generator=search&gsrlimit=8&gsrsearch=" +
                     URLEncoder.encode(q, "UTF-8")
-                client.newCall(Request.Builder().url(url).header("User-Agent", "AureliaPlayer/3.3 (Android)").build()).execute().use { r ->
+                client.newCall(Request.Builder().url(url).header("User-Agent", "AureliaPlayer/3.4 (Android)").build()).execute().use { r ->
                     if (!r.isSuccessful) {
                         failure = "Wikipedia returned HTTP ${r.code}."
                     } else {
-                        val pages = JSONObject(r.body?.string().orEmpty()).optJSONObject("query")?.optJSONObject("pages")
-                        val hit = pages?.keys()?.asSequence()
-                            ?.map { pages.getJSONObject(it) }
-                            ?.sortedBy { it.optInt("index") }
-                            ?.firstOrNull { page ->
-                                val titleLow = page.optString("title").lowercase()
-                                val extractLow = page.optString("extract").lowercase()
-                                val wordsMatch = meaningfulWords.isEmpty() || meaningfulWords.any { titleLow.contains(it) }
-                                val kindHint = if (kind == "album") {
-                                    extractLow.contains("album") || extractLow.contains("ep") || extractLow.contains("soundtrack") || extractLow.contains("record")
-                                } else {
-                                    extractLow.contains("singer") || extractLow.contains("musician") || extractLow.contains("rapper") ||
-                                        extractLow.contains("band") || extractLow.contains("artist") || extractLow.contains("songwriter") ||
-                                        extractLow.contains("composer") || extractLow.contains("producer") || extractLow.contains("dj")
+                        val pages = JSONObject(r.body?.string().orEmpty()).optJSONObject("query")?.optJSONObject("pages") ?: return@use
+                        val candidates = pages.keys().asSequence()
+                            .map { pages.getJSONObject(it) }
+                            .sortedBy { it.optInt("index") }
+                            .toList()
+
+                        val hit = candidates.firstOrNull { page ->
+                            val title = page.optString("title")
+                            val titleBaseNorm = normalize(title.substringBefore("("))
+                            val extract = page.optString("extract").trim()
+                            val extractLow = extract.lowercase()
+                            val firstSentence = extractLow.substringBefore(".").take(260)
+
+                            if (extract.length < 50) return@firstOrNull false
+
+                            if (isAlbum) {
+                                // Reject movies, TV, books, games (unless it explicitly says soundtrack album)
+                                val isMovie = filmOrNonMusicReject.containsMatchIn(firstSentence) && !firstSentence.contains("soundtrack album")
+                                if (isMovie) return@firstOrNull false
+                                val isAlbumArticle = title.contains("album", true) ||
+                                    firstSentence.contains("studio album") ||
+                                    firstSentence.contains("debut album") ||
+                                    firstSentence.contains("compilation album") ||
+                                    firstSentence.contains("extended play") ||
+                                    firstSentence.contains(" is an ep ") ||
+                                    firstSentence.contains("mixtape") ||
+                                    firstSentence.contains("soundtrack album") ||
+                                    firstSentence.contains("album by")
+                                if (!isAlbumArticle) return@firstOrNull false
+
+                                val titleMatches = titleBaseNorm == albumHint || titleBaseNorm.contains(albumHint)
+                                if (!titleMatches) return@firstOrNull false
+
+                                // Require artist match if provided so two different albums with the same name never collide
+                                if (artistHint.isNotBlank()) {
+                                    val artistTokens = artistHint.split(" ").filter { it.length >= 3 }
+                                    val artistMatches = artistTokens.isEmpty() || artistTokens.all { extractLow.contains(it) }
+                                    if (!artistMatches) return@firstOrNull false
                                 }
-                                wordsMatch && extractLow.length > 40 && (kindHint || titleLow.contains(short.lowercase()))
+                                true
+                            } else {
+                                // Artist: require exact normalized title (ignoring parentheticals like "(band)" or "(singer)")
+                                if (titleBaseNorm != coreNorm) return@firstOrNull false
+
+                                // Reject albums that happen to share a word with the band name
+                                if (firstSentence.contains("is the debut studio album") ||
+                                    firstSentence.contains("is a studio album") ||
+                                    firstSentence.contains("is an album by") ||
+                                    firstSentence.contains("is a song by")
+                                ) return@firstOrNull false
+
+                                // Reject non-music professions unless also explicitly a musician
+                                val looksMusicArtist = Regex(
+                                    """\b(singer|songwriter|musician|rapper|band|rock band|duo|vocalist|record producer|disc jockey|dj|composer|recording artist|afrobeats|pop group|hip hop)\b""",
+                                    RegexOption.IGNORE_CASE
+                                ).containsMatchIn(firstSentence)
+                                if (!looksMusicArtist) return@firstOrNull false
+                                if (filmOrNonMusicReject.containsMatchIn(firstSentence)) return@firstOrNull false
+                                true
                             }
+                        }
+
                         if (hit != null) {
                             val extract = hit.optString("extract").trim()
-                            if (extract.isNotBlank()) {
-                                val text = "${hit.getString("title")}\n\n$extract\n\nSource: Wikipedia"
-                                prefs.edit().putString(query, text).apply()
-                                return@withContext text
-                            }
+                            val pageTitle = hit.getString("title")
+                            val text = "$pageTitle\n\n$extract\n\nSource: Wikipedia"
+                            prefs.edit().putString(query, text).apply()
+                            return@withContext text
                         }
                     }
                 }
@@ -309,6 +387,7 @@ class LyricsService @Inject constructor(
                 failure = "Could not reach Wikipedia: ${e.message}"
             }
         }
-        failure ?: "No verified Wikipedia summary found for \"$short\"."
+        val label = if (isAlbum) rawCore.substringBefore(" | ") else shortCore
+        failure ?: "No verified Wikipedia summary found for \"$label\"."
     }
 }

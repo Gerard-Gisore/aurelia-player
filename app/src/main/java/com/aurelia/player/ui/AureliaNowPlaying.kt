@@ -15,6 +15,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -747,16 +748,18 @@ private fun SyncedLyricsPanel(
 ) {
     val accent = LocalAdaptiveAccent.current
     val listState = rememberLazyListState()
-    var autoFollow by remember { mutableStateOf(true) }
+    var autoFollow by remember(track.id) { mutableStateOf(true) }
 
-    LaunchedEffect(activeIdx, autoFollow) {
+    val isUserDragging by listState.interactionSource.collectIsDraggedAsState()
+
+    LaunchedEffect(isUserDragging) {
+        if (isUserDragging) autoFollow = false
+    }
+
+    LaunchedEffect(activeIdx, autoFollow, track.id) {
         if (autoFollow && activeIdx >= 0 && lines.isNotEmpty()) {
             listState.animateScrollToItem(index = max(0, activeIdx - 2))
         }
-    }
-
-    LaunchedEffect(listState.isScrollInProgress) {
-        if (listState.isScrollInProgress) autoFollow = false
     }
 
     LiquidGlassPanel(

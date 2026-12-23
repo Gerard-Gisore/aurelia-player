@@ -9,7 +9,10 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -17,7 +20,8 @@ import javax.inject.Singleton
 data class AiReply(
     val text: String,
     val recommendedIds: List<Long> = emptyList(),
-    val suggestedPlaylistName: String? = null
+    val suggestedPlaylistName: String? = null,
+    val autoCreatePlaylist: SmartPlaylistDraft? = null
 )
 
 data class SmartPlaylistDraft(
@@ -30,12 +34,16 @@ data class SmartPlaylistDraft(
 @Singleton
 class GeminiService @Inject constructor() {
     private val client = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(40, TimeUnit.SECONDS)
+        .connectTimeout(25, TimeUnit.SECONDS)
+        .readTimeout(90, TimeUnit.SECONDS)
+        .writeTimeout(30, TimeUnit.SECONDS)
         .build()
 
     private val jsonType = "application/json; charset=utf-8".toMediaType()
     private var cachedWorkingModel: String? = null
+
+    private fun currentDateStr(): String =
+        SimpleDateFormat("MMMM d, yyyy", Locale.US).format(Date())
 
     private fun currentTimeMood(): String {
         val h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
@@ -47,10 +55,6 @@ class GeminiService @Inject constructor() {
         }
     }
 
-    /**
-     * Queries Google's /models endpoint to discover the actual live Gemini model
-     * supported by the user's API key, preventing blind 404 model-deprecated errors.
-     */
     private fun discoverAvailableModels(apiKey: String, preferred: String): List<String> {
         val candidates = mutableListOf<String>()
         if (preferred.isNotBlank()) candidates.add(preferred.trim().removePrefix("models/"))
@@ -71,17 +75,17 @@ class GeminiService @Inject constructor() {
                     val m = arr.getJSONObject(i)
                     val name = m.optString("name").removePrefix("models/")
                     val methods = m.optJSONArray("supportedGenerationMethods")?.toString().orEmpty()
-                    if (name.contains("gemini") && methods.contains("generateContent") && !name.contains("vision") && !name.contains("embedding")) {
+                    if (name.contains("gemini") && methods.contains("generateContent") &&
+                        !name.contains("vision") && !name.contains("embedding")
+                    ) {
                         discovered.add(name)
                     }
                 }
-                // Prefer flash models for speed
                 val sorted = discovered.sortedByDescending {
                     when {
                         it.contains("2.5-flash") && !it.contains("lite") -> 100
                         it.contains("2.5-flash-lite") -> 90
                         it.contains("2.0-flash") -> 80
-                        it.contains("1.5-flash") -> 70
                         it.contains("flash") -> 60
                         else -> 10
                     }
@@ -90,57 +94,74 @@ class GeminiService @Inject constructor() {
             }
         }
 
-        candidates.addAll(listOf("gemini-flash-latest", "gemini-flash-lite-latest"))
-        candidates.removeAll { it.startsWith("gemini-1.") || it.startsWith("gemini-2.") }
+        candidates.addAll(listOf("gemini-2.5-flash", "gemini-flash-latest", "gemini-flash-lite-latest"))
         return candidates.distinct()
     }
 
-    private fun callGenerate(apiKey: String, preferredModel: String, systemPrompt: String, userPrompt: String): Result<String> {
+    private fun callGenerate(
+        apiKey: String,
+        preferredModel: String,
+        systemPrompt: String,
+        userPrompt: String,
+        useJsonMode: Boolean = false,
+        useWebSearch: Boolean = false
+    ): Result<String> {
         val key = apiKey.trim()
-        if (key.isEmpty()) return Result.failure(Exception("No Gemini API key saved. Enter it in Settings and tap Save AI Config."))
+        if (key.isEmpty()) {
+            return Result.failure(Exception("No Gemini API key saved. Enter it in Settings → Gemini AI DJ."))
+        }
 
         val models = discoverAvailableModels(key, preferredModel)
         var lastErr = "No reachable model"
 
-        for ((attempt, model) in (models + models).withIndex()) {
-            // Second pass only when Google's servers are busy
-            if (attempt >= models.size && !(lastErr.toString().contains("HTTP 503") || lastErr.toString().contains("HTTP 429"))) break
-            if (attempt == models.size) Thread.sleep(4000)
-            val payload = JSONObject().apply {
-                put("system_instruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemPrompt))))
-                put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", userPrompt)))))
-                put("generationConfig", JSONObject().put("temperature", 0.72).put("maxOutputTokens", 1400))
-            }
-
-            if (payload.toString().contains("strictly JSON")) {
-                val cfg = payload.optJSONObject("generationConfig") ?: JSONObject()
-                payload.put("generationConfig", cfg.put("responseMimeType", "application/json").put("maxOutputTokens", 16384))
-            }
-            val req = Request.Builder()
-                .url("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$key")
-                .addHeader("x-goog-api-key", key)
-                .post(payload.toString().toRequestBody(jsonType))
-                .build()
-
-            try {
-                client.newCall(req).execute().use { resp ->
-                    val body = resp.body?.string().orEmpty()
-                    if (resp.isSuccessful) {
-                        val root = JSONObject(body)
-                        val parts = root.optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")
-                        val text = (0 until (parts?.length() ?: 0)).mapNotNull { parts?.optJSONObject(it) }
-                            .filterNot { it.optBoolean("thought") }.joinToString("") { it.optString("text") }
-                        if (text.isNotBlank()) {
-                            cachedWorkingModel = model
-                            return Result.success(text)
-                        }
-                    } else {
-                        val errMsg = runCatching { JSONObject(body).optJSONObject("error")?.optString("message") }.getOrNull()
-                        lastErr = "HTTP ${resp.code} ($model): ${errMsg?.take(100) ?: "error"}"
+        for (model in models) {
+            // Try with Google Search grounding when requested; fall back cleanly if endpoint rejects tools
+            val searchModes = if (useWebSearch) listOf(true, false) else listOf(false)
+            for (enableSearch in searchModes) {
+                val payload = JSONObject().apply {
+                    put("system_instruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemPrompt))))
+                    put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", userPrompt)))))
+                    val cfg = JSONObject()
+                        .put("temperature", 0.72)
+                        .put("maxOutputTokens", if (useJsonMode) 4096 else 1800)
+                    if (useJsonMode && !enableSearch) {
+                        cfg.put("responseMimeType", "application/json")
+                    }
+                    put("generationConfig", cfg)
+                    if (enableSearch) {
+                        put("tools", JSONArray().put(JSONObject().put("google_search", JSONObject())))
                     }
                 }
-            } catch (e: Throwable) {
-                lastErr = e.message ?: "Network error"
+
+                val req = Request.Builder()
+                    .url("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$key")
+                    .addHeader("x-goog-api-key", key)
+                    .post(payload.toString().toRequestBody(jsonType))
+                    .build()
+
+                try {
+                    client.newCall(req).execute().use { resp ->
+                        val body = resp.body?.string().orEmpty()
+                        if (resp.isSuccessful) {
+                            val root = JSONObject(body)
+                            val parts = root.optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")
+                            val text = (0 until (parts?.length() ?: 0)).mapNotNull { parts?.optJSONObject(it) }
+                                .filterNot { it.optBoolean("thought") }
+                                .joinToString("") { it.optString("text") }
+                            if (text.isNotBlank()) {
+                                cachedWorkingModel = model
+                                return Result.success(text)
+                            }
+                        } else {
+                            val errMsg = runCatching { JSONObject(body).optJSONObject("error")?.optString("message") }.getOrNull()
+                            lastErr = "HTTP ${resp.code} ($model): ${errMsg?.take(120) ?: "error"}"
+                            // If search tool caused 400/404, try next iteration without search
+                            if (enableSearch && (resp.code == 400 || resp.code == 403)) continue
+                        }
+                    }
+                } catch (e: Throwable) {
+                    lastErr = e.message ?: "Network error"
+                }
             }
         }
         return Result.failure(Exception(lastErr))
@@ -153,28 +174,46 @@ class GeminiService @Inject constructor() {
         tracks: List<Track>,
         currentTrack: Track?
     ): AiReply = withContext(Dispatchers.IO) {
-        val catalog = tracks.take(80).joinToString("\n") {
-            "ID:${it.id} | \"${it.title}\" by ${it.artist} | Album:${it.album} | Genre:${it.genre} | Plays:${it.playCount}"
+        val qLow = question.lowercase()
+        val wantsFreshHits = qLow.contains("hit") || qLow.contains("right now") || qLow.contains("outside") ||
+            qLow.contains("trending") || qLow.contains("new music") || qLow.contains("latest") ||
+            qLow.contains("current") || qLow.contains("chart") || qLow.contains("2025") || qLow.contains("2026")
+        val wantsPlaylist = qLow.contains("playlist") || qLow.contains("create") || qLow.contains("build a") ||
+            qLow.contains("make me a mix") || qLow.contains("make a mix")
+
+        val catalog = tracks.take(100).joinToString("\n") {
+            "${it.id}|${it.title}|${it.artist}|${it.genre}"
         }
 
         val systemPrompt = """
-            You are Aurelia AI DJ, a knowledgeable music historian, producer, and personal DJ inside a high-end Android music player.
-            Current local time mood: ${currentTimeMood()}.
-            You are NOT limited to the user's device library: you can freely recommend new songs/artists from the wider music world, discuss music history, meanings, production, BPM, genres, or audio/EQ tuning.
-            When the user asks for songs from their library or matching songs they already own, include their real numeric IDs from the provided list in "recommendedIds".
-            Return strictly JSON:
-            {"reply":"...","recommendedIds":[123,456],"suggestedPlaylistName":"Optional Mix Name"}
+            You are Aurelia AI DJ, a live music curator and audio expert inside an Android music player.
+            Today's date: ${currentDateStr()}.
+            Local time mood: ${currentTimeMood()}.
+            Rules:
+            - When the user asks for CURRENT / GLOBAL / TRENDING hits or songs OUTSIDE their library, use Google Search if available and recommend AT LEAST 6 fresh, current tracks that are NOT already in their local library list below. Double-check titles and artists against the user's library before answering.
+            - When the user asks to CREATE, BUILD, or MAKE a playlist from their library, ALWAYS include "createPlaylist" with real numeric IDs from the provided library list.
+            - When recommending songs the user already owns, put their exact numeric IDs in "recommendedIds".
+            - Return strictly JSON:
+            {"reply":"...","recommendedIds":[123,456],"suggestedPlaylistName":"Optional Name","createPlaylist":{"name":"Playlist Name","description":"Short vibe description","trackIds":[123,456]}}
+            (Set "createPlaylist" to null if the user did not ask to create/build a playlist.)
         """.trimIndent()
 
         val userPrompt = """
             Now playing: ${currentTrack?.let { "\"${it.title}\" by ${it.artist} (${it.album}, ${it.genre})" } ?: "None"}
-            Local library (${tracks.size} tracks, showing up to 80):
+            User's local library (${tracks.size} tracks, compact id|title|artist|genre, showing up to 100):
             $catalog
 
-            User: $question
+            User request: $question
         """.trimIndent()
 
-        val res = callGenerate(apiKey, model, systemPrompt, userPrompt)
+        val res = callGenerate(
+            apiKey = apiKey,
+            preferredModel = model,
+            systemPrompt = systemPrompt,
+            userPrompt = userPrompt,
+            useJsonMode = !wantsFreshHits,
+            useWebSearch = wantsFreshHits
+        )
         if (res.isFailure) {
             return@withContext AiReply("Gemini error: ${res.exceptionOrNull()?.message}")
         }
@@ -194,14 +233,44 @@ class GeminiService @Inject constructor() {
                         if (validIds.contains(id)) ids.add(id)
                     }
                 }
+                var draft: SmartPlaylistDraft? = null
+                val cp = obj.optJSONObject("createPlaylist")
+                if (cp != null) {
+                    val cpArr = cp.optJSONArray("trackIds")
+                    val cpIds = mutableListOf<Long>()
+                    if (cpArr != null) {
+                        for (i in 0 until cpArr.length()) {
+                            val id = cpArr.optLong(i)
+                            if (validIds.contains(id)) cpIds.add(id)
+                        }
+                    }
+                    if (cpIds.isNotEmpty()) {
+                        draft = SmartPlaylistDraft(
+                            name = cp.optString("name", obj.optString("suggestedPlaylistName", "AI Mix")),
+                            description = cp.optString("description", "Created by Aurelia AI DJ"),
+                            category = "ai",
+                            trackIds = cpIds
+                        )
+                    }
+                }
+                // Fallback: if user explicitly asked for a playlist and recommendedIds is non-empty
+                if (draft == null && wantsPlaylist && ids.isNotEmpty()) {
+                    draft = SmartPlaylistDraft(
+                        name = obj.optString("suggestedPlaylistName").ifBlank { "AI DJ Mix" },
+                        description = "Created by Aurelia AI DJ",
+                        category = "ai",
+                        trackIds = ids
+                    )
+                }
                 return@withContext AiReply(
-                    text = obj.optString("reply", raw).replace("*", ""),
-                    recommendedIds = ids,
-                    suggestedPlaylistName = obj.optString("suggestedPlaylistName").takeIf { it.isNotBlank() }
+                    text = obj.optString("reply", raw).replace("**", "").trim(),
+                    recommendedIds = if (ids.isNotEmpty()) ids else draft?.trackIds.orEmpty(),
+                    suggestedPlaylistName = obj.optString("suggestedPlaylistName").takeIf { it.isNotBlank() } ?: draft?.name,
+                    autoCreatePlaylist = draft
                 )
             }
         }
-        AiReply(text = raw.trim())
+        AiReply(text = raw.replace("**", "").trim())
     }
 
     suspend fun autoOrganizePlaylists(
@@ -210,17 +279,25 @@ class GeminiService @Inject constructor() {
         tracks: List<Track>
     ): Result<List<SmartPlaylistDraft>> = withContext(Dispatchers.IO) {
         if (tracks.isEmpty()) return@withContext Result.failure(Exception("Your library is empty."))
-        val catalog = tracks.take(120).joinToString("\n") {
-            "ID:${it.id} | \"${it.title}\" by ${it.artist} | Genre:${it.genre} | Plays:${it.playCount}"
+        // Compact catalog capped at 80 tracks to avoid mobile network timeouts
+        val catalog = tracks.take(80).joinToString("\n") {
+            "${it.id}|${it.title}|${it.artist}|${it.genre}"
         }
         val systemPrompt = """
-            Organize the user's library into 4 to 6 smart playlists combining Genres and Mood/Time-of-Day vibes (including ${currentTimeMood()}).
-            ONLY use real numeric track IDs from the provided list.
+            Organize the user's library into 4 cohesive playlists by genre & mood (include ${currentTimeMood()}).
+            ONLY use exact numeric track IDs from the provided list.
             Return strictly JSON:
-            {"playlists":[{"name":"...","description":"...","category":"genre|mood","trackIds":[1,2,3]}]}
+            {"playlists":[{"name":"...","description":"...","category":"ai","trackIds":[1,2,3]}]}
         """.trimIndent()
 
-        val res = callGenerate(apiKey, model, systemPrompt, catalog)
+        val res = callGenerate(
+            apiKey = apiKey,
+            preferredModel = model,
+            systemPrompt = systemPrompt,
+            userPrompt = catalog,
+            useJsonMode = true,
+            useWebSearch = false
+        )
         if (res.isFailure) return@withContext Result.failure(res.exceptionOrNull()!!)
         val raw = res.getOrThrow().replace("```json", "").replace("```", "").trim()
         val first = raw.indexOf('{')

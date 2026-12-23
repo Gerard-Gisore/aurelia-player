@@ -1,6 +1,13 @@
 package com.aurelia.player.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.ui.platform.LocalDensity
+import java.io.File
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -104,6 +111,7 @@ import com.aurelia.player.ui.glass.LiquidGlassPanel
 import com.aurelia.player.ui.glass.LiquidGlassSectionHeader
 import com.aurelia.player.ui.glass.LocalAdaptiveAccent
 import com.aurelia.player.ui.glass.LocalGlassProfile
+import com.aurelia.player.ui.glass.LocalGlassRefraction
 import com.aurelia.player.ui.glass.LocalReducedMotion
 import kotlinx.coroutines.delay
 
@@ -149,15 +157,19 @@ fun AureliaRoot(viewModel: PlayerViewModel) {
         if (showQueue) showQueue = false else { showNowPlaying = false; startWithLyrics = false }
     }
 
+    val density = LocalDensity.current
+    val imeOpen = WindowInsets.ime.getBottom(density) > 0
+
     CompositionLocalProvider(
         LocalGlassProfile provides profile,
         LocalAdaptiveAccent provides accent,
-        LocalReducedMotion provides reducedMotion
+        LocalReducedMotion provides reducedMotion,
+        LocalGlassRefraction provides AureliaUiPrefs.glassRefraction
     ) {
         Box(modifier = Modifier.fillMaxSize().background(AureliaPalette.backgroundBase)) {
             AmbientBackdrop(currentTrack = currentTrack, accent = accent, profile = profile)
 
-            Column(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
+            Column(modifier = Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
                 Box(modifier = Modifier.weight(1f)) {
                     AnimatedContent(
                         targetState = activeTab,
@@ -186,48 +198,50 @@ fun AureliaRoot(viewModel: PlayerViewModel) {
                     }
                 }
 
-                currentTrack?.let { track ->
-                    FloatingLyricCard(
-                        track = track,
-                        viewModel = viewModel,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
-                        onClick = { startWithLyrics = true; showNowPlaying = true }
-                    )
-                    var miniDragY by remember { mutableFloatStateOf(0f) }
-                    Box(
-                        modifier = Modifier
-                            .swipeSkip(viewModel)
-                            .pointerInput(Unit) {
-                                detectVerticalDragGestures(
-                                    onDragStart = { miniDragY = 0f },
-                                    onVerticalDrag = { _, d -> miniDragY += d },
-                                    onDragEnd = {
-                                        if (miniDragY < -60f) { startWithLyrics = false; showNowPlaying = true }
-                                        miniDragY = 0f
-                                    }
-                                )
-                            }
-                    ) {
-                        MiniPlayerBar(
+                if (!imeOpen) {
+                    currentTrack?.let { track ->
+                        FloatingLyricCard(
                             track = track,
-                            isPlaying = isPlaying,
-                            progress = if (dur > 0) pos.toFloat() / dur.toFloat() else 0f,
-                            onExpand = { startWithLyrics = false; showNowPlaying = true },
-                            onToggle = { viewModel.togglePlayPause() },
-                            onNext = { viewModel.next() },
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
+                            viewModel = viewModel,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+                            onClick = { startWithLyrics = true; showNowPlaying = true }
                         )
+                        var miniDragY by remember { mutableFloatStateOf(0f) }
+                        Box(
+                            modifier = Modifier
+                                .swipeSkip(viewModel)
+                                .pointerInput(Unit) {
+                                    detectVerticalDragGestures(
+                                        onDragStart = { miniDragY = 0f },
+                                        onVerticalDrag = { _, d -> miniDragY += d },
+                                        onDragEnd = {
+                                            if (miniDragY < -60f) { startWithLyrics = false; showNowPlaying = true }
+                                            miniDragY = 0f
+                                        }
+                                    )
+                                }
+                        ) {
+                            MiniPlayerBar(
+                                track = track,
+                                isPlaying = isPlaying,
+                                progress = if (dur > 0) pos.toFloat() / dur.toFloat() else 0f,
+                                onExpand = { startWithLyrics = false; showNowPlaying = true },
+                                onToggle = { viewModel.togglePlayPause() },
+                                onNext = { viewModel.next() },
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
+                            )
+                        }
                     }
-                }
 
-                FloatingGlassNav(
-                    activeTab = activeTab,
-                    onSelect = { activeTab = it },
-                    modifier = Modifier
-                        .padding(horizontal = 14.dp)
-                        .navigationBarsPadding()
-                        .padding(bottom = 8.dp)
-                )
+                    FloatingGlassNav(
+                        activeTab = activeTab,
+                        onSelect = { activeTab = it },
+                        modifier = Modifier
+                            .padding(horizontal = 14.dp)
+                            .navigationBarsPadding()
+                            .padding(bottom = 8.dp)
+                    )
+                }
             }
 
             // Flagship Unified Now Playing Screen
@@ -310,28 +324,52 @@ private fun GlassSplashOverlay(accent: Color) {
 
 @Composable
 private fun AmbientBackdrop(currentTrack: Track?, accent: Color, profile: GlassProfile) {
+    val customPath = AureliaUiPrefs.customBgPath
+    val customFile = remember(customPath) { customPath?.let { File(it) }?.takeIf { it.exists() } }
+    val blurAmt = AureliaUiPrefs.bgBlurDp.coerceIn(0f, 48f).dp
+
     val bgBrush = Brush.verticalGradient(
         listOf(
-            accent.copy(alpha = if (lightMode) 0.20f else 0.30f),
+            accent.copy(alpha = if (lightMode) 0.22f else 0.34f),
             AureliaPalette.backgroundMid,
             AureliaPalette.backgroundBase
         )
     )
     Box(modifier = Modifier.fillMaxSize().background(bgBrush)) {
-        if (currentTrack != null && profile != GlassProfile.PERFORMANCE) {
+        if (customFile != null) {
+            AsyncImage(
+                model = customFile,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(if (blurAmt > 0.dp && profile != GlassProfile.PERFORMANCE) Modifier.blur(blurAmt) else Modifier)
+                    .graphicsLayer { alpha = if (lightMode) 0.85f else 0.78f }
+            )
+            Box(
+                modifier = Modifier.fillMaxSize().background(
+                    Brush.verticalGradient(
+                        listOf(
+                            if (lightMode) Color.White.copy(alpha = 0.20f) else Color(0xFF040914).copy(alpha = 0.26f),
+                            if (lightMode) Color.White.copy(alpha = 0.38f) else Color(0xFF040914).copy(alpha = 0.52f)
+                        )
+                    )
+                )
+            )
+        } else if (currentTrack != null && profile != GlassProfile.PERFORMANCE) {
             AsyncImage(
                 model = EmbeddedArtRequest(currentTrack.uri),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().blur(82.dp).graphicsLayer { alpha = if (lightMode) 0.16f else 0.28f }
+                modifier = Modifier.fillMaxSize().blur((blurAmt + 24.dp).coerceAtMost(84.dp)).graphicsLayer { alpha = if (lightMode) 0.22f else 0.34f }
             )
             Box(
                 modifier = Modifier.fillMaxSize().background(
                     Brush.verticalGradient(
                         listOf(
                             Color.Transparent,
-                            AureliaPalette.backgroundBase.copy(alpha = if (lightMode) 0.78f else 0.72f),
-                            AureliaPalette.backgroundBase.copy(alpha = if (lightMode) 0.94f else 0.90f)
+                            AureliaPalette.backgroundBase.copy(alpha = if (lightMode) 0.68f else 0.60f),
+                            AureliaPalette.backgroundBase.copy(alpha = if (lightMode) 0.90f else 0.86f)
                         )
                     )
                 )
@@ -804,9 +842,28 @@ private fun SettingsScreen(viewModel: PlayerViewModel) {
     val rgEnabled by viewModel.replayGainEnabled.collectAsState()
     val rgPreamp by viewModel.replayGainPreampDb.collectAsState()
 
+    val enrichStatus by viewModel.enrichStatus.collectAsState()
     var keyDraft by remember(savedKey) { mutableStateOf(savedKey) }
     var modelDraft by remember(savedModel) { mutableStateOf(savedModel) }
+    var spotifyIdDraft by remember(AureliaUiPrefs.spotifyClientId) { mutableStateOf(AureliaUiPrefs.spotifyClientId) }
     var showKey by remember { mutableStateOf(false) }
+
+    val bgPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                val dest = File(context.filesDir, "custom_bg.jpg")
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    dest.outputStream().use { output -> input.copyTo(output) }
+                }
+                if (dest.exists() && dest.length() > 0L) {
+                    AureliaUiPrefs.customBgPath = dest.absolutePath
+                    AureliaUiPrefs.persist(context)
+                }
+            }
+        }
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -840,6 +897,50 @@ private fun SettingsScreen(viewModel: PlayerViewModel) {
                         }
                     }
                 }
+            }
+        }
+
+        // Background & Optical Glass Tuning (v3.4.0)
+        item {
+            LiquidGlassPanel(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp, tier = GlassTier.SURFACE) {
+                Text("Background & Optical Glass", color = AureliaPalette.inkPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text("Pick any wallpaper and tune blur & prism refraction", color = AureliaPalette.inkTertiary, fontSize = 11.5.sp)
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LiquidGlassCapsule(selected = true, onClick = { bgPickerLauncher.launch("image/*") }) {
+                        Text("Pick Wallpaper", color = AureliaPalette.inkPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                    if (!AureliaUiPrefs.customBgPath.isNullOrBlank()) {
+                        LiquidGlassCapsule(selected = false, onClick = {
+                            runCatching { AureliaUiPrefs.customBgPath?.let { File(it).delete() } }
+                            AureliaUiPrefs.customBgPath = null
+                            AureliaUiPrefs.persist(context)
+                        }) {
+                            Text("Reset", color = AureliaPalette.inkSecondary, fontSize = 12.sp)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Background Blur", color = AureliaPalette.inkSecondary, fontSize = 13.sp)
+                    Text("${AureliaUiPrefs.bgBlurDp.toInt()} dp", color = accent, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                }
+                Slider(
+                    value = AureliaUiPrefs.bgBlurDp,
+                    onValueChange = { AureliaUiPrefs.bgBlurDp = it; AureliaUiPrefs.persist(context) },
+                    valueRange = 0f..48f,
+                    colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent, inactiveTrackColor = AureliaPalette.divider)
+                )
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Optical Refraction & Prism Rim", color = AureliaPalette.inkSecondary, fontSize = 13.sp)
+                    Text("${(AureliaUiPrefs.glassRefraction * 100).toInt()}%", color = accent, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                }
+                Slider(
+                    value = AureliaUiPrefs.glassRefraction,
+                    onValueChange = { AureliaUiPrefs.glassRefraction = it; AureliaUiPrefs.persist(context) },
+                    valueRange = 0f..1f,
+                    colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent, inactiveTrackColor = AureliaPalette.divider)
+                )
             }
         }
 
@@ -971,6 +1072,77 @@ private fun SettingsScreen(viewModel: PlayerViewModel) {
             }
         }
 
+        // Auto Metadata & Lyrics Sync (v3.4.0)
+        item {
+            LiquidGlassPanel(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp, tier = GlassTier.SURFACE) {
+                Text("Metadata & Lyrics Sync", color = AureliaPalette.inkPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text("Auto-fetches genre, release year & synced lyrics (no login needed)", color = AureliaPalette.inkTertiary, fontSize = 11.5.sp)
+                Spacer(Modifier.height(10.dp))
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Auto-enrich tracks on play", color = AureliaPalette.inkSecondary, fontSize = 13.sp)
+                    Switch(checked = AureliaUiPrefs.autoEnrichEnabled, onCheckedChange = {
+                        AureliaUiPrefs.autoEnrichEnabled = it
+                        AureliaUiPrefs.persist(context)
+                    })
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    LiquidGlassCapsule(selected = true, onClick = { viewModel.enrichLibraryMetadata() }) {
+                        Text("Sync Missing Metadata", color = AureliaPalette.inkPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                    LiquidGlassCapsule(selected = false, onClick = { viewModel.clearAllInfoCaches() }) {
+                        Text("Clear Bio Cache", color = AureliaPalette.inkSecondary, fontSize = 12.sp)
+                    }
+                }
+                if (!enrichStatus.isNullOrBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(enrichStatus!!, color = accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+
+        // Connected Music Services (v3.4.0)
+        item {
+            LiquidGlassPanel(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp, tier = GlassTier.SURFACE) {
+                Text("Connected Music Services", color = AureliaPalette.inkPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text("iTunes & Deezer enrichment work automatically with no account", color = AureliaPalette.inkTertiary, fontSize = 11.5.sp)
+                Spacer(Modifier.height(8.dp))
+                Text("• iTunes Search API (Genre, Year, Art): Active", color = AureliaPalette.positive, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Text("• Deezer Artist API (Related Artists): Active", color = AureliaPalette.positive, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Text("• LRCLIB + Lyrics.ovh (Synced Lyrics): Active", color = AureliaPalette.positive, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(10.dp))
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("YouTube Music Metadata Helper", color = AureliaPalette.inkSecondary, fontSize = 13.sp)
+                    Switch(checked = AureliaUiPrefs.ytMusicHelperEnabled, onCheckedChange = {
+                        AureliaUiPrefs.ytMusicHelperEnabled = it
+                        AureliaUiPrefs.persist(context)
+                    })
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = spotifyIdDraft,
+                    onValueChange = { spotifyIdDraft = it },
+                    label = { Text("Spotify Client ID (optional, for PKCE login)", color = AureliaPalette.inkSecondary) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = accent,
+                        unfocusedBorderColor = AureliaPalette.divider,
+                        focusedTextColor = AureliaPalette.inkPrimary,
+                        unfocusedTextColor = AureliaPalette.inkPrimary
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+                LiquidGlassCapsule(selected = false, onClick = {
+                    AureliaUiPrefs.spotifyClientId = spotifyIdDraft.trim()
+                    AureliaUiPrefs.persist(context)
+                }) {
+                    Text("Save Service ID", color = AureliaPalette.inkPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+
         // Library Maintenance
         item {
             LiquidGlassPanel(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp, tier = GlassTier.SUBTLE) {
@@ -993,7 +1165,7 @@ private fun SettingsScreen(viewModel: PlayerViewModel) {
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 GerardDevSignature()
-                Text("Aurelia Music v3.3.0 • Liquid Glass Edition", color = AureliaPalette.inkTertiary, fontSize = 11.sp)
+                Text("Aurelia Music v3.4.0 • Optical Liquid Glass Edition", color = AureliaPalette.inkTertiary, fontSize = 11.sp)
             }
         }
     }

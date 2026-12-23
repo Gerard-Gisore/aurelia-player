@@ -64,7 +64,11 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.aurelia.player.data.PlaylistEntity
+import coil.compose.AsyncImage
 import com.aurelia.player.data.Track
+import com.aurelia.player.media.MetadataEnricher
+import com.aurelia.player.media.RelatedArtistItem
+import androidx.compose.ui.layout.ContentScale
 import com.aurelia.player.ui.glass.GlassTier
 import com.aurelia.player.ui.glass.LiquidGlassButton
 import com.aurelia.player.ui.glass.LiquidGlassCapsule
@@ -385,7 +389,7 @@ fun AlbumDetailScreen(
     val first = tracks.firstOrNull()
     val artistName = first?.artist ?: "Unknown Artist"
     val year = tracks.map { it.year }.firstOrNull { it > 0 } ?: 0
-    val genre = tracks.map { it.genre }.firstOrNull { it.isNotBlank() && !it.equals("Unknown", true) }
+    val genre = tracks.map { it.genre }.firstOrNull { !MetadataEnricher.isGenericGenre(it) }
     val totalMin = tracks.sumOf { it.durationMs } / 60_000L
 
     var aboutText by remember(albumName, artistName) { mutableStateOf<String?>(null) }
@@ -394,7 +398,7 @@ fun AlbumDetailScreen(
 
     LaunchedEffect(albumName, artistName) {
         loadingAbout = true
-        aboutText = viewModel.about("$albumName $artistName album")
+        aboutText = viewModel.about("$albumName | $artistName album")
         loadingAbout = false
     }
 
@@ -561,22 +565,18 @@ fun ArtistDetailScreen(
     val artistTracks = remember(allTracks, artistName) { allTracks.filter { it.artist == artistName } }
     val popularTracks = remember(artistTracks) { artistTracks.sortedByDescending { it.playCount }.take(8) }
     val albums = remember(artistTracks) { artistTracks.groupBy { it.album }.entries.sortedByDescending { it.value.firstOrNull()?.year ?: 0 } }
-    val genres = remember(artistTracks) { artistTracks.map { it.genre }.filter { it.isNotBlank() && !it.equals("Unknown", true) }.distinct().take(4) }
-    val relatedArtists = remember(allTracks, artistName, genres) {
-        if (genres.isEmpty()) emptyList()
-        else allTracks
-            .filter { it.artist != artistName && it.genre in genres }
-            .groupBy { it.artist }
-            .entries
-            .sortedByDescending { it.value.size }
-            .take(8)
+    val genres = remember(artistTracks) {
+        artistTracks.map { it.genre }.filter { !MetadataEnricher.isGenericGenre(it) }.distinct().take(4)
     }
-
+    var relatedArtists by remember(artistName) { mutableStateOf<List<RelatedArtistItem>>(emptyList()) }
     var bioText by remember(artistName) { mutableStateOf<String?>(null) }
     var bioExpanded by remember { mutableStateOf(false) }
 
     LaunchedEffect(artistName) {
         bioText = viewModel.about("$artistName musician")
+    }
+    LaunchedEffect(artistName) {
+        relatedArtists = viewModel.fetchRelatedArtists(artistName)
     }
 
     Dialog(
@@ -743,15 +743,60 @@ fun ArtistDetailScreen(
                         LiquidGlassSectionHeader("Related Artists")
                         Spacer(Modifier.height(10.dp))
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            items(relatedArtists, key = { "rel_${it.key}" }) { (relName, relTracks) ->
-                                ArtistGridCard(
-                                    artistName = relName,
-                                    trackCount = relTracks.size,
-                                    albumCount = relTracks.map { it.album }.distinct().size,
-                                    sampleTrack = relTracks.first(),
-                                    onClick = { onOpenArtist(relName) },
-                                    modifier = Modifier.width(136.dp)
-                                )
+                            items(relatedArtists, key = { "rel_${it.name}" }) { rel ->
+                                LiquidGlassPanel(
+                                    modifier = Modifier
+                                        .width(124.dp)
+                                        .clickable(enabled = rel.inLibrary) { onOpenArtist(rel.name) },
+                                    cornerRadius = 18.dp,
+                                    contentPadding = PaddingValues(10.dp),
+                                    tier = GlassTier.SURFACE
+                                ) {
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        if (!rel.pictureUrl.isNullOrBlank()) {
+                                            AsyncImage(
+                                                model = rel.pictureUrl,
+                                                contentDescription = rel.name,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.size(72.dp).clip(CircleShape)
+                                            )
+                                        } else {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(72.dp)
+                                                    .clip(CircleShape)
+                                                    .background(accent.copy(alpha = 0.25f)),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    rel.name.take(1).uppercase(),
+                                                    color = AureliaPalette.inkPrimary,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 22.sp
+                                                )
+                                            }
+                                        }
+                                        Spacer(Modifier.height(8.dp))
+                                        Text(
+                                            rel.name,
+                                            color = AureliaPalette.inkPrimary,
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            textAlign = TextAlign.Center
+                                        )
+                                        Text(
+                                            if (rel.inLibrary) "In Library" else "Similar Artist",
+                                            color = if (rel.inLibrary) accent else AureliaPalette.inkTertiary,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -775,9 +820,11 @@ fun SongInfoSheet(
     onOpenArtist: (String) -> Unit
 ) {
     val accent = LocalAdaptiveAccent.current
+    val enrichedMap by viewModel.enrichedMeta.collectAsState()
+    val enrichedForTrack = enrichedMap[track.id]
     var details by remember(track.id) { mutableStateOf<TrackFileDetails?>(null) }
 
-    LaunchedEffect(track.id) {
+    LaunchedEffect(track.id, enrichedForTrack) {
         details = viewModel.extractFullMetadata(track)
     }
 
@@ -807,8 +854,11 @@ fun SongInfoSheet(
                         Icon(Icons.Rounded.ArrowBack, "Back", tint = AureliaPalette.inkPrimary, modifier = Modifier.size(20.dp))
                     }
                     Text("Song Information", color = AureliaPalette.inkPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                    LiquidGlassButton(onClick = { viewModel.loadLyricsFor(track, forceRefresh = true) }, size = 40.dp) {
-                        Icon(Icons.Rounded.Refresh, "Refresh lyrics", tint = AureliaPalette.inkPrimary, modifier = Modifier.size(19.dp))
+                    LiquidGlassButton(onClick = {
+                        viewModel.enrichTrack(track, force = true)
+                        viewModel.loadLyricsFor(track, forceRefresh = true)
+                    }, size = 40.dp) {
+                        Icon(Icons.Rounded.Refresh, "Refresh metadata & lyrics", tint = AureliaPalette.inkPrimary, modifier = Modifier.size(19.dp))
                     }
                 }
 

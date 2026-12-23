@@ -479,6 +479,13 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
+    fun clearUpcoming() {
+        val mc = controller ?: return
+        val keep = mc.currentMediaItemIndex + 1
+        if (keep < mc.mediaItemCount) mc.removeMediaItems(keep, mc.mediaItemCount)
+        _queue.value = _queue.value.take(keep)
+    }
+
     fun enqueue(track: Track, next: Boolean) {
         val mc = controller ?: return
         if (mc.mediaItemCount == 0) { playTrack(track, listOf(track)); return }

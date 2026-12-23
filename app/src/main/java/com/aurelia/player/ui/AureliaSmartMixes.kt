@@ -16,6 +16,8 @@ fun SmartMixes(viewModel: PlayerViewModel) {
     val tracks by viewModel.tracks.collectAsState()
     val timer by viewModel.sleepMinutes.collectAsState()
     val day = 86_400_000L
+    var rules by remember { mutableStateOf(false) }
+    if (rules) SmartRulesDialog(tracks) { rules = false }
     var opened by remember { mutableStateOf<Pair<String, List<Track>>?>(null) }
     opened?.let { (name, list) ->
         androidx.compose.material3.AlertDialog(
@@ -52,6 +54,7 @@ fun SmartMixes(viewModel: PlayerViewModel) {
         LiquidGlassCapsule(selected = timer > 0, onClick = { viewModel.cycleSleepTimer() }) {
             Text(if (timer > 0) "Sleep in $timer min" else "Sleep timer", color = Ink)
         }
+        LiquidGlassCapsule(selected = false, onClick = { rules = true }) { Text("My rules", color = Ink) }
         mixes.forEach { (name, build) ->
             LiquidGlassCapsule(selected = false, onClick = {
                 opened = name to build()

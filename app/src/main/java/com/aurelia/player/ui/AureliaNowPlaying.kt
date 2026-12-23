@@ -102,6 +102,10 @@ fun AureliaQueue(viewModel: PlayerViewModel, onClose: () -> Unit) {
             Text("Up Next (${queue.size})", Modifier.weight(1f), color = Ink, fontSize = 22.sp, fontWeight = FontWeight.Bold)
             TextButton(onClick = onClose) { Text("Close", color = Ink) }
         }
+        Row(Modifier.padding(horizontal = 6.dp)) {
+            TextButton(onClick = { viewModel.createPlaylist("Saved queue", queue.map { it.id }) }) { Text("Save as playlist", color = Ink) }
+            TextButton(onClick = { viewModel.clearUpcoming() }) { Text("Clear upcoming", color = Ink) }
+        }
         Text("Tap to play • swipe to remove • drag ≡ to move", Modifier.padding(horizontal = 18.dp), color = Ink.copy(0.6f), fontSize = 12.sp)
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp)) {
             items(queue.size) { i ->

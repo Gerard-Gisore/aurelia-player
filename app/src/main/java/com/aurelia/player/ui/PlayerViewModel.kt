@@ -808,7 +808,7 @@ class PlayerViewModel @Inject constructor(
             val autoDraft = reply.autoCreatePlaylist
             val finalText = if (autoDraft != null && autoDraft.trackIds.isNotEmpty()) {
                 createPlaylist(autoDraft.name, autoDraft.trackIds, autoDraft.category, autoDraft.description)
-                reply.text + "\n\nSaved playlist "${autoDraft.name}" (${autoDraft.trackIds.size} tracks) in Library → Playlists."
+                reply.text + "\n\nSaved playlist \"${autoDraft.name}\" (${autoDraft.trackIds.size} tracks) in Library → Playlists."
             } else {
                 reply.text
             }

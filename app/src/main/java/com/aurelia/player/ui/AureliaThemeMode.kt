@@ -2,6 +2,7 @@ package com.aurelia.player.ui
 
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
@@ -26,7 +27,6 @@ val Ink: Color get() = if (lightMode) Color(0xFF0E1B2E) else Color(0xFFF6F9FF)
 
 /**
  * Semantic tonal helper that preserves proper elevation contrast in BOTH dark and light mode.
- * Replaces the previous flat #EAF1FB wash-out in light mode.
  */
 fun shade(c: Long): Color {
     if (!lightMode) return Color(c)
@@ -35,7 +35,6 @@ fun shade(c: Long): Color {
     val g = (c ushr 8) and 0xFFL
     val b = c and 0xFFL
     val lum = (r * 299 + g * 587 + b * 114) / 1000
-    // Map very dark navy surfaces to refined cool-alabaster frosted tones in light mode
     return when {
         lum < 22 -> Color(alpha = a.toInt(), red = 238, green = 242, blue = 249)
         lum < 45 -> Color(alpha = a.toInt(), red = 228, green = 235, blue = 246)
@@ -84,23 +83,26 @@ fun ThemeToggle(modifier: Modifier = Modifier) {
             lightMode = !lightMode
             prefs.edit().putBoolean("light", lightMode).apply()
         },
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp),
         modifier = modifier
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Icon(
                 imageVector = if (lightMode) Icons.Rounded.DarkMode else Icons.Rounded.LightMode,
                 contentDescription = null,
                 tint = AureliaPalette.inkPrimary,
-                modifier = Modifier.size(16.dp)
+                modifier = Modifier.size(15.dp)
             )
             Text(
                 text = if (lightMode) "Dark Glass" else "Light Glass",
                 color = AureliaPalette.inkPrimary,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false
             )
         }
     }

@@ -6,14 +6,13 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material3.Icon
@@ -23,7 +22,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -34,9 +32,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aurelia.player.data.Track
+import com.aurelia.player.ui.glass.GlassTier
+import com.aurelia.player.ui.glass.LiquidGlassPanel
 import com.aurelia.player.ui.glass.LocalAdaptiveAccent
 
-/** One sleek glass pill of live synced lyrics; takes no space when none are active. */
+/** One sleek optical Liquid Glass pill of live synced lyrics; takes no space when none are active. */
 @Composable
 fun FloatingLyricCard(
     track: Track,
@@ -51,29 +51,30 @@ fun FloatingLyricCard(
     val adjPos = (pos - offset).coerceAtLeast(0L)
     val line = lines.lastOrNull { adjPos >= it.timeMs }?.text?.ifBlank { null } ?: return
 
-    Row(
+    LiquidGlassPanel(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(50))
-            .background(
-                if (lightMode) Color.White.copy(alpha = 0.78f)
-                else Color(0xCC11192A)
-            )
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = 14.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+        cornerRadius = 50.dp,
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp),
+        tier = GlassTier.FLOATING
     ) {
-        Icon(Icons.Rounded.Lyrics, null, tint = accent, modifier = Modifier.size(13.dp))
-        Text(
-            text = line,
-            color = AureliaPalette.inkPrimary,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(Icons.Rounded.Lyrics, null, tint = accent, modifier = Modifier.size(13.dp))
+            Text(
+                text = line,
+                color = AureliaPalette.inkPrimary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+        }
     }
 }
 

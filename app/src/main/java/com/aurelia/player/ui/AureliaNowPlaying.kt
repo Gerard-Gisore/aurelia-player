@@ -62,6 +62,7 @@ import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.TextDecrease
 import androidx.compose.material.icons.rounded.TextIncrease
+import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
@@ -142,6 +143,8 @@ fun AureliaNowPlaying(
     val lyricsLoading by viewModel.lyricsLoading.collectAsState()
     val lyricsSource by viewModel.lyricsSource.collectAsState()
     val lyricsOffset by viewModel.lyricsOffsetMs.collectAsState()
+    val translatedLyrics by viewModel.translatedLyrics.collectAsState()
+    val translatingLyrics by viewModel.translatingLyrics.collectAsState()
     val visBands by viewModel.visualizerBands.collectAsState()
     val device by viewModel.device.collectAsState()
     val sleepMin by viewModel.sleepMinutes.collectAsState()
@@ -188,20 +191,19 @@ fun AureliaNowPlaying(
             .background(AureliaPalette.backgroundBase)
             .clickable(remember { MutableInteractionSource() }, null) {}
             .pointerInput(showLyrics) {
-                if (!showLyrics) {
-                    detectVerticalDragGestures(
-                        onDragStart = { verticalDrag = 0f },
-                        onVerticalDrag = { _, delta -> verticalDrag += delta },
-                        onDragEnd = {
-                            when {
-                                verticalDrag > 140f -> onClose()
-                                verticalDrag < -140f -> showLyrics = true
-                            }
-                            verticalDrag = 0f
-                        },
-                        onDragCancel = { verticalDrag = 0f }
-                    )
-                }
+                detectVerticalDragGestures(
+                    onDragStart = { verticalDrag = 0f },
+                    onVerticalDrag = { _, delta -> verticalDrag += delta },
+                    onDragEnd = {
+                        when {
+                            showLyrics && verticalDrag > 150f -> showLyrics = false
+                            !showLyrics && verticalDrag > 130f -> onClose()
+                            !showLyrics && verticalDrag < -130f -> showLyrics = true
+                        }
+                        verticalDrag = 0f
+                    },
+                    onDragCancel = { verticalDrag = 0f }
+                )
             }
     ) {
         // Dynamic artwork-derived ambient background
@@ -363,6 +365,8 @@ fun AureliaNowPlaying(
                             track = track,
                             lines = lines,
                             plainLyrics = plainLyrics,
+                            translatedLines = translatedLyrics,
+                            translating = translatingLyrics,
                             loading = lyricsLoading,
                             source = lyricsSource,
                             activeIdx = activeLyricIdx,
@@ -373,6 +377,12 @@ fun AureliaNowPlaying(
                             onFontSizeDelta = { delta ->
                                 AureliaUiPrefs.lyricsFontSizeSp = (AureliaUiPrefs.lyricsFontSizeSp + delta).coerceIn(15f, 32f)
                                 AureliaUiPrefs.persist(context)
+                            },
+                            onTranslate = {
+                                if (translatedLyrics.isNotEmpty()) viewModel.translateCurrentLyrics("off")
+                                else viewModel.translateCurrentLyrics(
+                                    AureliaUiPrefs.lyricsTranslateLang.takeIf { it != "off" } ?: "en"
+                                )
                             },
                             onManualSearch = { showManualSearch = true },
                             onClose = { showLyrics = false }
@@ -735,6 +745,8 @@ private fun SyncedLyricsPanel(
     track: Track,
     lines: List<com.aurelia.player.media.LyricLine>,
     plainLyrics: String?,
+    translatedLines: List<String>,
+    translating: Boolean,
     loading: Boolean,
     source: String?,
     activeIdx: Int,
@@ -743,6 +755,7 @@ private fun SyncedLyricsPanel(
     onAdjustOffset: (Long) -> Unit,
     onResetOffset: () -> Unit,
     onFontSizeDelta: (Float) -> Unit,
+    onTranslate: () -> Unit,
     onManualSearch: () -> Unit,
     onClose: () -> Unit
 ) {
@@ -797,11 +810,11 @@ private fun SyncedLyricsPanel(
                 LiquidGlassButton(onClick = { onFontSizeDelta(2f) }, size = 32.dp) {
                     Icon(Icons.Rounded.TextIncrease, "Larger", tint = AureliaPalette.inkPrimary, modifier = Modifier.size(16.dp))
                 }
+                LiquidGlassButton(onClick = onTranslate, size = 32.dp, highlighted = translatedLyrics.isNotEmpty() || translating) {
+                    Icon(Icons.Rounded.Translate, "Translate lyrics", tint = if (translatedLyrics.isNotEmpty()) Color(0xFF0A1729) else AureliaPalette.inkPrimary, modifier = Modifier.size(16.dp))
+                }
                 LiquidGlassButton(onClick = onManualSearch, size = 32.dp) {
                     Icon(Icons.Rounded.Search, "Search lyrics", tint = AureliaPalette.inkPrimary, modifier = Modifier.size(16.dp))
-                }
-                LiquidGlassButton(onClick = onClose, size = 32.dp) {
-                    Icon(Icons.Rounded.Close, "Close lyrics", tint = AureliaPalette.inkPrimary, modifier = Modifier.size(16.dp))
                 }
             }
         }
@@ -857,12 +870,8 @@ private fun SyncedLyricsPanel(
                     ) {
                         itemsIndexed(lines, key = { idx, _ -> "syn_$idx" }) { idx, line ->
                             val isActive = idx == activeIdx
-                            Text(
-                                text = line.text,
-                                color = if (isActive) AureliaPalette.inkPrimary else AureliaPalette.inkTertiary,
-                                fontSize = if (isActive) fSize.sp else (fSize * 0.78f).sp,
-                                lineHeight = if (isActive) (fSize * 1.32f).sp else (fSize * 1.1f).sp,
-                                fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.SemiBold,
+                            val trans = translatedLines.getOrNull(idx)?.takeIf { it.isNotBlank() && !it.equals(line.text, true) }
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .animateContentSize()
@@ -872,7 +881,24 @@ private fun SyncedLyricsPanel(
                                         autoFollow = true
                                     }
                                     .padding(vertical = 2.dp, horizontal = 4.dp)
-                            )
+                            ) {
+                                Text(
+                                    text = line.text,
+                                    color = if (isActive) AureliaPalette.inkPrimary else AureliaPalette.inkTertiary,
+                                    fontSize = if (isActive) fSize.sp else (fSize * 0.78f).sp,
+                                    lineHeight = if (isActive) (fSize * 1.30f).sp else (fSize * 1.1f).sp,
+                                    fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.SemiBold
+                                )
+                                if (trans != null) {
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(
+                                        text = trans,
+                                        color = if (isActive) accent else accent.copy(alpha = 0.6f),
+                                        fontSize = if (isActive) (fSize * 0.68f).sp else (fSize * 0.58f).sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
+                            }
                         }
                     }
                 }

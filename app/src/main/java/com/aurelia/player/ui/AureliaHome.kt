@@ -52,7 +52,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.PlayCircleOutline
+import coil.compose.AsyncImage
 import com.aurelia.player.data.Track
+import com.aurelia.player.media.InternetMusicService
+import com.aurelia.player.media.OnlinePlaylistItem
+import com.aurelia.player.media.OnlineTrackItem
 import com.aurelia.player.ui.glass.GlassTier
 import com.aurelia.player.ui.glass.LiquidGlassButton
 import com.aurelia.player.ui.glass.LiquidGlassCapsule
@@ -83,6 +90,11 @@ fun HomeScreen(
 
     var showCustomize by remember { mutableStateOf(false) }
     var showRules by remember { mutableStateOf(false) }
+    val trendingSongs by viewModel.trendingSongs.collectAsState()
+    val chartTracks by viewModel.chartTracks.collectAsState()
+    val chartPlaylists by viewModel.chartPlaylists.collectAsState()
+    val internetLoading by viewModel.internetLoading.collectAsState()
+    var openedOnlinePlaylist by remember { mutableStateOf<OnlinePlaylistItem?>(null) }
 
     val hidden = AureliaUiPrefs.hiddenHomeSections
     fun isVisible(s: HomeSection) = s.name !in hidden
@@ -113,6 +125,9 @@ fun HomeScreen(
     val continueTrack = current ?: recentlyPlayed.firstOrNull() ?: tracks.firstOrNull()
 
     if (showRules) SmartRulesDialog(tracks) { showRules = false }
+    openedOnlinePlaylist?.let { opl ->
+        OnlinePlaylistScreen(playlist = opl, viewModel = viewModel, onClose = { openedOnlinePlaylist = null })
+    }
 
     if (showCustomize) {
         Dialog(onDismissRequest = { showCustomize = false }) {
@@ -369,6 +384,114 @@ fun HomeScreen(
             }
         }
 
+        // Internet Section: Live Trending Songs, Global Charts, Online Playlists & Hit Song Videos
+        if (isVisible(HomeSection.INTERNET)) {
+            item {
+                LiquidGlassSectionHeader(
+                    title = "Internet",
+                    actionLabel = if (internetLoading) "Updating…" else "Refresh",
+                    onAction = { viewModel.refreshInternetSection(force = true) }
+                )
+                Spacer(Modifier.height(10.dp))
+
+                if (trendingSongs.isEmpty() && chartTracks.isEmpty() && chartPlaylists.isEmpty()) {
+                    LiquidGlassPanel(
+                        modifier = Modifier.fillMaxWidth().clickable { viewModel.refreshInternetSection(force = true) },
+                        cornerRadius = 20.dp,
+                        tier = GlassTier.SUBTLE
+                    ) {
+                        Text(
+                            if (internetLoading) "Pulling live global charts & trending hits…"
+                            else "Tap Refresh to load Trending Songs, Global Charts & Hit Videos.",
+                            color = AureliaPalette.inkSecondary,
+                            fontSize = 13.sp
+                        )
+                    }
+                } else {
+                    if (trendingSongs.isNotEmpty()) {
+                        Text("Trending Songs", color = AureliaPalette.inkSecondary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(8.dp))
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            items(trendingSongs.take(15), key = { "trnd_${it.id}" }) { ot ->
+                                val local = viewModel.findLocalMatch(ot.artist, ot.title)
+                                OnlineTrackCard(item = ot, inLibrary = local != null) {
+                                    if (local != null) { viewModel.playTrack(local, listOf(local)); onOpenPlayer() }
+                                    else InternetMusicService.openInYtDlp(context, ot.artist, ot.title)
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(16.dp))
+                    }
+
+                    if (chartPlaylists.isNotEmpty()) {
+                        Text("Top Global & Billboard Playlists", color = AureliaPalette.inkSecondary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(8.dp))
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            items(chartPlaylists.take(10), key = { "cpl_${it.id}" }) { pl ->
+                                LiquidGlassPanel(
+                                    modifier = Modifier.width(154.dp).clickable { openedOnlinePlaylist = pl },
+                                    cornerRadius = 20.dp,
+                                    contentPadding = PaddingValues(10.dp),
+                                    tier = GlassTier.SURFACE
+                                ) {
+                                    if (!pl.artworkUrl.isNullOrBlank()) {
+                                        AsyncImage(
+                                            model = pl.artworkUrl,
+                                            contentDescription = pl.title,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxWidth().height(126.dp).clip(RoundedCornerShape(14.dp))
+                                        )
+                                    }
+                                    Spacer(Modifier.height(8.dp))
+                                    Text(pl.title, color = AureliaPalette.inkPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text("${pl.trackCount} tracks • Chart", color = AureliaPalette.inkSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(16.dp))
+                    }
+
+                    val videoSongs = (chartTracks + trendingSongs).distinctBy { it.title.lowercase() }.take(12)
+                    if (videoSongs.isNotEmpty()) {
+                        Text("Hit Song Videos (YouTube)", color = AureliaPalette.inkSecondary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(8.dp))
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            items(videoSongs, key = { "vid_${it.id}" }) { vid ->
+                                LiquidGlassPanel(
+                                    modifier = Modifier.width(184.dp).clickable {
+                                        InternetMusicService.openVideoOnYouTube(context, vid.artist, vid.title)
+                                    },
+                                    cornerRadius = 20.dp,
+                                    contentPadding = PaddingValues(10.dp),
+                                    tier = GlassTier.SURFACE
+                                ) {
+                                    Box(modifier = Modifier.fillMaxWidth().height(104.dp).clip(RoundedCornerShape(14.dp))) {
+                                        if (!vid.artworkUrl.isNullOrBlank()) {
+                                            AsyncImage(
+                                                model = vid.artworkUrl,
+                                                contentDescription = vid.title,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        }
+                                        Box(
+                                            modifier = Modifier.fillMaxSize().background(Color(0x55040914)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(Icons.Rounded.PlayCircleOutline, "Watch on YouTube", tint = Color.White, modifier = Modifier.size(36.dp))
+                                        }
+                                    }
+                                    Spacer(Modifier.height(8.dp))
+                                    Text(vid.title, color = AureliaPalette.inkPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(vid.artist, color = AureliaPalette.inkSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // Quick Library Access Tiles
         if (isVisible(HomeSection.QUICK_ACCESS)) {
             item {
@@ -460,5 +583,48 @@ private fun QuickAccessTile(
                 Text(count, color = AureliaPalette.inkTertiary, fontSize = 11.sp)
             }
         }
+    }
+}
+
+@Composable
+private fun OnlineTrackCard(item: OnlineTrackItem, inLibrary: Boolean, onClick: () -> Unit) {
+    val accent = LocalAdaptiveAccent.current
+    LiquidGlassPanel(
+        modifier = Modifier.width(142.dp).clickable(onClick = onClick),
+        cornerRadius = 20.dp,
+        contentPadding = PaddingValues(10.dp),
+        tier = GlassTier.SURFACE
+    ) {
+        Box(modifier = Modifier.fillMaxWidth().height(122.dp).clip(RoundedCornerShape(14.dp))) {
+            if (!item.artworkUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = item.artworkUrl,
+                    contentDescription = item.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            if (!inLibrary) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xAA050A16))
+                        .padding(5.dp)
+                ) {
+                    Icon(Icons.Rounded.Download, "Download via yt-dlp", tint = Color.White, modifier = Modifier.size(13.dp))
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(item.title, color = AureliaPalette.inkPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(
+            if (inLibrary) item.artist else "${item.artist} • yt-dlp",
+            color = if (inLibrary) accent else AureliaPalette.inkSecondary,
+            fontSize = 11.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }

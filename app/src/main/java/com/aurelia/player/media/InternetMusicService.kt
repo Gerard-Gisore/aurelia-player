@@ -1,0 +1,447 @@
+package com.aurelia.player.media
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.URLEncoder
+import java.util.concurrent.TimeUnit
+import javax.inject.Inject
+import javax.inject.Singleton
+
+data class OnlineTrackItem(
+    val id: String,
+    val title: String,
+    val artist: String,
+    val album: String = "",
+    val artworkUrl: String? = null,
+    val durationSec: Int = 0
+)
+
+data class OnlinePlaylistItem(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val artworkUrl: String? = null,
+    val trackCount: Int = 0
+)
+
+data class ExternalArtistProfile(
+    val name: String,
+    val pictureUrl: String? = null,
+    val topSongs: List<OnlineTrackItem> = emptyList()
+)
+
+@Singleton
+class InternetMusicService @Inject constructor(
+    @ApplicationContext private val context: Context
+) {
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .build()
+
+    private val internetPrefs by lazy { context.getSharedPreferences("aurelia_internet_v1", Context.MODE_PRIVATE) }
+    private val translatePrefs by lazy { context.getSharedPreferences("aurelia_translate_v1", Context.MODE_PRIVATE) }
+    private val artistPrefs by lazy { context.getSharedPreferences("aurelia_ext_artist_v1", Context.MODE_PRIVATE) }
+    private val similarPrefs by lazy { context.getSharedPreferences("aurelia_similar_v1", Context.MODE_PRIVATE) }
+
+    suspend fun fetchTrendingSongs(forceRefresh: Boolean = false): List<OnlineTrackItem> = withContext(Dispatchers.IO) {
+        if (!forceRefresh) {
+            internetPrefs.getString("trending_songs", null)?.let { cached ->
+                val list = decodeTracks(cached)
+                if (list.isNotEmpty()) return@withContext list
+            }
+        }
+        val fetched = runCatching {
+            val req = Request.Builder()
+                .url("https://rss.applemarketingtools.com/api/v2/us/music/most-played/25/songs.json")
+                .header("User-Agent", "AureliaPlayer/3.5 (Android)")
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@runCatching emptyList()
+                val arr = JSONObject(resp.body?.string().orEmpty())
+                    .optJSONObject("feed")
+                    ?.optJSONArray("results") ?: return@runCatching emptyList()
+                List(arr.length()) { i ->
+                    val o = arr.getJSONObject(i)
+                    OnlineTrackItem(
+                        id = "am_${o.optString("id", "$i")}",
+                        title = o.optString("name"),
+                        artist = o.optString("artistName"),
+                        artworkUrl = o.optString("artworkUrl100").replace("100x100bb", "500x500bb").takeIf { it.isNotBlank() }
+                    )
+                }.filter { it.title.isNotBlank() }
+            }
+        }.getOrDefault(emptyList())
+
+        val result = if (fetched.isNotEmpty()) fetched else fetchChartTracks(forceRefresh = true)
+        if (result.isNotEmpty()) {
+            internetPrefs.edit().putString("trending_songs", encodeTracks(result)).apply()
+        }
+        result.ifEmpty { decodeTracks(internetPrefs.getString("trending_songs", "[]").orEmpty()) }
+    }
+
+    suspend fun fetchChartTracks(forceRefresh: Boolean = false): List<OnlineTrackItem> = withContext(Dispatchers.IO) {
+        if (!forceRefresh) {
+            internetPrefs.getString("chart_tracks", null)?.let { cached ->
+                val list = decodeTracks(cached)
+                if (list.isNotEmpty()) return@withContext list
+            }
+        }
+        val fetched = runCatching {
+            val req = Request.Builder()
+                .url("https://api.deezer.com/chart/0/tracks?limit=25")
+                .header("User-Agent", "AureliaPlayer/3.5 (Android)")
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@runCatching emptyList()
+                val arr = JSONObject(resp.body?.string().orEmpty()).optJSONArray("data") ?: return@runCatching emptyList()
+                parseDeezerTracks(arr)
+            }
+        }.getOrDefault(emptyList())
+
+        if (fetched.isNotEmpty()) {
+            internetPrefs.edit().putString("chart_tracks", encodeTracks(fetched)).apply()
+        }
+        fetched.ifEmpty { decodeTracks(internetPrefs.getString("chart_tracks", "[]").orEmpty()) }
+    }
+
+    suspend fun fetchChartPlaylists(forceRefresh: Boolean = false): List<OnlinePlaylistItem> = withContext(Dispatchers.IO) {
+        if (!forceRefresh) {
+            internetPrefs.getString("chart_playlists", null)?.let { cached ->
+                val list = decodePlaylists(cached)
+                if (list.isNotEmpty()) return@withContext list
+            }
+        }
+        val fetched = runCatching {
+            val req = Request.Builder()
+                .url("https://api.deezer.com/chart/0/playlists?limit=12")
+                .header("User-Agent", "AureliaPlayer/3.5 (Android)")
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@runCatching emptyList()
+                val arr = JSONObject(resp.body?.string().orEmpty()).optJSONArray("data") ?: return@runCatching emptyList()
+                List(arr.length()) { i ->
+                    val o = arr.getJSONObject(i)
+                    val user = o.optJSONObject("user")?.optString("name").orEmpty()
+                    OnlinePlaylistItem(
+                        id = o.optLong("id").toString(),
+                        title = o.optString("title"),
+                        subtitle = if (user.isNotBlank()) "By $user" else "Global Chart",
+                        artworkUrl = o.optString("picture_big").ifBlank { o.optString("picture_medium") }.takeIf { it.isNotBlank() },
+                        trackCount = o.optInt("nb_tracks", 0)
+                    )
+                }.filter { it.title.isNotBlank() }
+            }
+        }.getOrDefault(emptyList())
+
+        if (fetched.isNotEmpty()) {
+            internetPrefs.edit().putString("chart_playlists", encodePlaylists(fetched)).apply()
+        }
+        fetched.ifEmpty { decodePlaylists(internetPrefs.getString("chart_playlists", "[]").orEmpty()) }
+    }
+
+    suspend fun fetchPlaylistTracks(playlistId: String): List<OnlineTrackItem> = withContext(Dispatchers.IO) {
+        val cacheKey = "pl_$playlistId"
+        val fetched = runCatching {
+            val req = Request.Builder()
+                .url("https://api.deezer.com/playlist/$playlistId/tracks?limit=30")
+                .header("User-Agent", "AureliaPlayer/3.5 (Android)")
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@runCatching emptyList()
+                val arr = JSONObject(resp.body?.string().orEmpty()).optJSONArray("data") ?: return@runCatching emptyList()
+                parseDeezerTracks(arr)
+            }
+        }.getOrDefault(emptyList())
+
+        if (fetched.isNotEmpty()) {
+            internetPrefs.edit().putString(cacheKey, encodeTracks(fetched)).apply()
+            return@withContext fetched
+        }
+        decodeTracks(internetPrefs.getString(cacheKey, "[]").orEmpty())
+    }
+
+    suspend fun fetchExternalArtistProfile(artistName: String): ExternalArtistProfile = withContext(Dispatchers.IO) {
+        val key = artistName.trim().lowercase()
+        artistPrefs.getString(key, null)?.let { raw ->
+            runCatching {
+                val o = JSONObject(raw)
+                return@withContext ExternalArtistProfile(
+                    name = o.optString("name", artistName),
+                    pictureUrl = o.optString("pic").takeIf { it.isNotBlank() },
+                    topSongs = decodeTracks(o.optString("songs", "[]"))
+                )
+            }
+        }
+        val q = URLEncoder.encode(artistName, "UTF-8")
+        val profile = runCatching {
+            val sReq = Request.Builder()
+                .url("https://api.deezer.com/search/artist?q=$q&limit=5")
+                .header("User-Agent", "AureliaPlayer/3.5 (Android)")
+                .build()
+            val (artistId, picUrl, resolvedName) = client.newCall(sReq).execute().use { resp ->
+                if (!resp.isSuccessful) return@runCatching ExternalArtistProfile(artistName)
+                val arr = JSONObject(resp.body?.string().orEmpty()).optJSONArray("data") ?: return@runCatching ExternalArtistProfile(artistName)
+                val hit = (0 until arr.length()).map { arr.getJSONObject(it) }
+                    .firstOrNull { it.optString("name").equals(artistName, true) }
+                    ?: arr.optJSONObject(0)
+                    ?: return@runCatching ExternalArtistProfile(artistName)
+                Triple(
+                    hit.optLong("id", 0L),
+                    hit.optString("picture_big").ifBlank { hit.optString("picture_medium") }.takeIf { it.isNotBlank() },
+                    hit.optString("name", artistName)
+                )
+            }
+            val topSongs = if (artistId > 0L) {
+                val tReq = Request.Builder()
+                    .url("https://api.deezer.com/artist/$artistId/top?limit=15")
+                    .header("User-Agent", "AureliaPlayer/3.5 (Android)")
+                    .build()
+                client.newCall(tReq).execute().use { resp ->
+                    if (!resp.isSuccessful) emptyList()
+                    else parseDeezerTracks(JSONObject(resp.body?.string().orEmpty()).optJSONArray("data") ?: JSONArray())
+                }
+            } else emptyList()
+
+            ExternalArtistProfile(name = resolvedName, pictureUrl = picUrl, topSongs = topSongs)
+        }.getOrDefault(ExternalArtistProfile(artistName))
+
+        if (profile.topSongs.isNotEmpty() || !profile.pictureUrl.isNullOrBlank()) {
+            val o = JSONObject()
+                .put("name", profile.name)
+                .put("pic", profile.pictureUrl.orEmpty())
+                .put("songs", encodeTracks(profile.topSongs))
+            artistPrefs.edit().putString(key, o.toString()).apply()
+        }
+        profile
+    }
+
+    suspend fun fetchSimilarSongs(artist: String, title: String): List<OnlineTrackItem> = withContext(Dispatchers.IO) {
+        val key = "${artist.trim().lowercase()}::${title.trim().lowercase()}"
+        similarPrefs.getString(key, null)?.let { raw ->
+            val list = decodeTracks(raw)
+            if (list.isNotEmpty()) return@withContext list
+        }
+        val cleanArtist = artist.substringBefore(",").substringBefore("feat").trim()
+        val q = URLEncoder.encode(cleanArtist, "UTF-8")
+        val list = runCatching {
+            val sReq = Request.Builder()
+                .url("https://api.deezer.com/search/artist?q=$q&limit=3")
+                .header("User-Agent", "AureliaPlayer/3.5 (Android)")
+                .build()
+            val artistId = client.newCall(sReq).execute().use { resp ->
+                if (!resp.isSuccessful) 0L
+                else JSONObject(resp.body?.string().orEmpty()).optJSONArray("data")?.optJSONObject(0)?.optLong("id", 0L) ?: 0L
+            }
+            if (artistId <= 0L) return@runCatching emptyList()
+
+            val relReq = Request.Builder()
+                .url("https://api.deezer.com/artist/$artistId/related?limit=4")
+                .header("User-Agent", "AureliaPlayer/3.5 (Android)")
+                .build()
+            val relIds = client.newCall(relReq).execute().use { resp ->
+                if (!resp.isSuccessful) emptyList()
+                else {
+                    val arr = JSONObject(resp.body?.string().orEmpty()).optJSONArray("data") ?: JSONArray()
+                    List(arr.length()) { arr.getJSONObject(it).optLong("id", 0L) }.filter { it > 0L }
+                }
+            }
+            val collected = mutableListOf<OnlineTrackItem>()
+            for (rid in relIds.take(3)) {
+                val topReq = Request.Builder()
+                    .url("https://api.deezer.com/artist/$rid/top?limit=3")
+                    .header("User-Agent", "AureliaPlayer/3.5 (Android)")
+                    .build()
+                runCatching {
+                    client.newCall(topReq).execute().use { resp ->
+                        if (resp.isSuccessful) {
+                            collected += parseDeezerTracks(JSONObject(resp.body?.string().orEmpty()).optJSONArray("data") ?: JSONArray())
+                        }
+                    }
+                }
+            }
+            collected.filterNot { it.title.equals(title, true) && it.artist.equals(artist, true) }.distinctBy { it.title.lowercase() }.take(10)
+        }.getOrDefault(emptyList())
+
+        if (list.isNotEmpty()) {
+            similarPrefs.edit().putString(key, encodeTracks(list)).apply()
+        }
+        list
+    }
+
+    suspend fun translateLyrics(trackId: Long, lines: List<String>, targetLang: String): List<String> = withContext(Dispatchers.IO) {
+        if (lines.isEmpty() || targetLang.isBlank() || targetLang == "off") return@withContext emptyList()
+        val key = "tr_${trackId}_$targetLang"
+        translatePrefs.getString(key, null)?.let { cached ->
+            val arr = runCatching { JSONArray(cached) }.getOrNull()
+            if (arr != null && arr.length() == lines.size) {
+                return@withContext List(arr.length()) { arr.optString(it) }
+            }
+        }
+        val joined = lines.joinToString("\n")
+        val q = URLEncoder.encode(joined, "UTF-8")
+        val url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=$targetLang&dt=t&q=$q"
+        val translated = runCatching {
+            val req = Request.Builder().url(url).header("User-Agent", "Mozilla/5.0").build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@runCatching emptyList()
+                val root = JSONArray(resp.body?.string().orEmpty())
+                val chunks = root.optJSONArray(0) ?: return@runCatching emptyList()
+                val sb = StringBuilder()
+                for (i in 0 until chunks.length()) {
+                    sb.append(chunks.optJSONArray(i)?.optString(0).orEmpty())
+                }
+                sb.toString().split("\n")
+            }
+        }.getOrDefault(emptyList())
+
+        if (translated.size == lines.size) {
+            val arr = JSONArray().apply { translated.forEach { put(it) } }
+            translatePrefs.edit().putString(key, arr.toString()).apply()
+        }
+        translated
+    }
+
+    private fun parseDeezerTracks(arr: JSONArray): List<OnlineTrackItem> =
+        List(arr.length()) { i ->
+            val o = arr.getJSONObject(i)
+            val artObj = o.optJSONObject("artist")
+            val albObj = o.optJSONObject("album")
+            OnlineTrackItem(
+                id = "dz_${o.optLong("id", i.toLong())}",
+                title = o.optString("title"),
+                artist = artObj?.optString("name").orEmpty(),
+                album = albObj?.optString("title").orEmpty(),
+                artworkUrl = albObj?.optString("cover_big")?.ifBlank { albObj.optString("cover_medium") }?.takeIf { it.isNotBlank() },
+                durationSec = o.optInt("duration", 0)
+            )
+        }.filter { it.title.isNotBlank() }
+
+    private fun encodeTracks(list: List<OnlineTrackItem>): String {
+        val arr = JSONArray()
+        list.forEach { t ->
+            arr.put(
+                JSONObject()
+                    .put("id", t.id)
+                    .put("title", t.title)
+                    .put("artist", t.artist)
+                    .put("album", t.album)
+                    .put("art", t.artworkUrl.orEmpty())
+                    .put("dur", t.durationSec)
+            )
+        }
+        return arr.toString()
+    }
+
+    private fun decodeTracks(raw: String): List<OnlineTrackItem> = runCatching {
+        val arr = JSONArray(raw)
+        List(arr.length()) { i ->
+            val o = arr.getJSONObject(i)
+            OnlineTrackItem(
+                id = o.optString("id"),
+                title = o.optString("title"),
+                artist = o.optString("artist"),
+                album = o.optString("album"),
+                artworkUrl = o.optString("art").takeIf { it.isNotBlank() },
+                durationSec = o.optInt("dur", 0)
+            )
+        }
+    }.getOrDefault(emptyList())
+
+    private fun encodePlaylists(list: List<OnlinePlaylistItem>): String {
+        val arr = JSONArray()
+        list.forEach { p ->
+            arr.put(
+                JSONObject()
+                    .put("id", p.id)
+                    .put("title", p.title)
+                    .put("sub", p.subtitle)
+                    .put("art", p.artworkUrl.orEmpty())
+                    .put("n", p.trackCount)
+            )
+        }
+        return arr.toString()
+    }
+
+    private fun decodePlaylists(raw: String): List<OnlinePlaylistItem> = runCatching {
+        val arr = JSONArray(raw)
+        List(arr.length()) { i ->
+            val o = arr.getJSONObject(i)
+            OnlinePlaylistItem(
+                id = o.optString("id"),
+                title = o.optString("title"),
+                subtitle = o.optString("sub"),
+                artworkUrl = o.optString("art").takeIf { it.isNotBlank() },
+                trackCount = o.optInt("n", 0)
+            )
+        }
+    }.getOrDefault(emptyList())
+
+    companion object {
+        /** Redirects a missing song to Seal / YTDLnis / Termux yt-dlp / Share sheet with artist + title pre-filled. */
+        fun openInYtDlp(context: Context, artist: String, title: String) {
+            val query = "$artist - $title".trim().removePrefix("- ").trim()
+            val encoded = URLEncoder.encode("$query official audio", "UTF-8")
+            val ytUrl = "https://www.youtube.com/results?search_query=$encoded"
+            val pm = context.packageManager
+            val preferredPkgs = listOf(
+                "com.deniscerri.ytdl",      // YTDLnis
+                "com.junkfood.seal",        // Seal
+                "org.schabi.newpipe",       // NewPipe
+                "com.termux"                // Termux yt-dlp
+            )
+            for (pkg in preferredPkgs) {
+                val intent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, "$query\n$ytUrl")
+                    setPackage(pkg)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                if (intent.resolveActivity(pm) != null) {
+                    runCatching {
+                        context.startActivity(intent)
+                        return
+                    }
+                }
+            }
+            // Fallback: Android share sheet with title + YouTube link ready for any yt-dlp app
+            runCatching {
+                val share = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_SUBJECT, query)
+                    putExtra(Intent.EXTRA_TEXT, "$query\n$ytUrl")
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                val chooser = Intent.createChooser(share, "Download \"$title\" with yt-dlp").apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(chooser)
+            }.onFailure {
+                Toast.makeText(context, "Search yt-dlp for: $query", Toast.LENGTH_LONG).show()
+            }
+        }
+
+        /** Opens a hit song music video directly in YouTube. */
+        fun openVideoOnYouTube(context: Context, artist: String, title: String) {
+            val query = "$artist $title official music video".trim()
+            val encoded = URLEncoder.encode(query, "UTF-8")
+            val ytIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=$encoded")).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            runCatching {
+                context.startActivity(ytIntent)
+            }.onFailure {
+                Toast.makeText(context, "Could not open YouTube", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+}

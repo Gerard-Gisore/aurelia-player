@@ -7,6 +7,12 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.ui.platform.LocalDensity
+import android.webkit.CookieManager
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import java.io.File
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -34,6 +40,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -470,6 +477,7 @@ private fun LibraryScreen(
     onOpenPlayer: () -> Unit
 ) {
     val tracks by viewModel.tracks.collectAsState()
+    val allTracks by viewModel.allTracks.collectAsState()
     val current by viewModel.currentTrack.collectAsState()
     val playlists by viewModel.playlists.collectAsState()
     val query by viewModel.searchQuery.collectAsState()
@@ -670,7 +678,7 @@ private fun LibraryScreen(
                     } else {
                         items(playlists, key = { "pl_${it.id}" }) { pl ->
                             val ids = pl.trackIdsCsv.split(",").mapNotNull { it.toLongOrNull() }.toSet()
-                            val plTracks = tracks.filter { it.id in ids }
+                            val plTracks = allTracks.filter { it.id in ids }
                             LiquidGlassPanel(
                                 modifier = Modifier.fillMaxWidth().clickable {
                                     openedPlaylistMeta = OpenedPlaylistData(
@@ -845,8 +853,19 @@ private fun SettingsScreen(viewModel: PlayerViewModel) {
     val enrichStatus by viewModel.enrichStatus.collectAsState()
     var keyDraft by remember(savedKey) { mutableStateOf(savedKey) }
     var modelDraft by remember(savedModel) { mutableStateOf(savedModel) }
-    var spotifyIdDraft by remember(AureliaUiPrefs.spotifyClientId) { mutableStateOf(AureliaUiPrefs.spotifyClientId) }
+    var showSpotifyWebLogin by remember { mutableStateOf(false) }
     var showKey by remember { mutableStateOf(false) }
+
+    if (showSpotifyWebLogin) {
+        SpotifyWebLoginDialog(
+            onConnected = {
+                AureliaUiPrefs.spotifyWebConnected = true
+                AureliaUiPrefs.persist(context)
+                showSpotifyWebLogin = false
+            },
+            onDismiss = { showSpotifyWebLogin = false }
+        )
+    }
 
     val bgPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -1119,26 +1138,50 @@ private fun SettingsScreen(viewModel: PlayerViewModel) {
                     })
                 }
                 Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = spotifyIdDraft,
-                    onValueChange = { spotifyIdDraft = it },
-                    label = { Text("Spotify Client ID (optional, for PKCE login)", color = AureliaPalette.inkSecondary) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = accent,
-                        unfocusedBorderColor = AureliaPalette.divider,
-                        focusedTextColor = AureliaPalette.inkPrimary,
-                        unfocusedTextColor = AureliaPalette.inkPrimary
-                    ),
-                    modifier = Modifier.fillMaxWidth()
+                Text(
+                    if (AureliaUiPrefs.spotifyWebConnected) "Spotify Web Session: Connected"
+                    else "Spotify Web Login (Free — no Premium or API key needed)",
+                    color = if (AureliaUiPrefs.spotifyWebConnected) AureliaPalette.positive else AureliaPalette.inkSecondary,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold
                 )
                 Spacer(Modifier.height(8.dp))
-                LiquidGlassCapsule(selected = false, onClick = {
-                    AureliaUiPrefs.spotifyClientId = spotifyIdDraft.trim()
-                    AureliaUiPrefs.persist(context)
-                }) {
-                    Text("Save Service ID", color = AureliaPalette.inkPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LiquidGlassCapsule(selected = !AureliaUiPrefs.spotifyWebConnected, onClick = { showSpotifyWebLogin = true }) {
+                        Text(
+                            if (AureliaUiPrefs.spotifyWebConnected) "Re-open Spotify" else "Sign in to Spotify",
+                            color = AureliaPalette.inkPrimary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    if (AureliaUiPrefs.spotifyWebConnected) {
+                        LiquidGlassCapsule(selected = false, onClick = {
+                            runCatching { CookieManager.getInstance().removeAllCookies(null) }
+                            AureliaUiPrefs.spotifyWebConnected = false
+                            AureliaUiPrefs.persist(context)
+                        }) {
+                            Text("Disconnect", color = AureliaPalette.inkSecondary, fontSize = 12.sp)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Text("Lyrics Translation Language", color = AureliaPalette.inkSecondary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(6.dp))
+                val langs = listOf("off" to "Off", "en" to "English", "fr" to "French", "sw" to "Swahili", "rw" to "Kinyarwanda", "es" to "Spanish", "ar" to "Arabic")
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(langs) { (code, label) ->
+                        LiquidGlassCapsule(
+                            selected = AureliaUiPrefs.lyricsTranslateLang == code,
+                            onClick = {
+                                AureliaUiPrefs.lyricsTranslateLang = code
+                                AureliaUiPrefs.persist(context)
+                            },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp)
+                        ) {
+                            Text(label, color = AureliaPalette.inkPrimary, fontSize = 11.5.sp, fontWeight = if (AureliaUiPrefs.lyricsTranslateLang == code) FontWeight.Bold else FontWeight.Medium)
+                        }
+                    }
                 }
             }
         }
@@ -1165,7 +1208,66 @@ private fun SettingsScreen(viewModel: PlayerViewModel) {
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 GerardDevSignature()
-                Text("Aurelia Music v3.4.0 • Optical Liquid Glass Edition", color = AureliaPalette.inkTertiary, fontSize = 11.sp)
+                Text("Aurelia Music v3.5.0 • Optical Liquid Glass Edition", color = AureliaPalette.inkTertiary, fontSize = 11.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpotifyWebLoginDialog(
+    onConnected: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+    ) {
+        Box(modifier = Modifier.fillMaxSize().background(AureliaPalette.backgroundBase).systemBarsPadding()) {
+            Column(Modifier.fillMaxSize()) {
+                LiquidGlassPanel(
+                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                    cornerRadius = 20.dp,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                    tier = GlassTier.FLOATING
+                ) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Spotify Web Login", color = AureliaPalette.inkPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                            Text("Sign in freely, then tap Done", color = AureliaPalette.inkSecondary, fontSize = 11.sp)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            LiquidGlassCapsule(selected = true, onClick = onConnected, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
+                                Text("Done", color = AureliaPalette.inkPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                            LiquidGlassButton(onClick = onDismiss, size = 34.dp) {
+                                Icon(Icons.Rounded.Close, "Close", tint = AureliaPalette.inkPrimary, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                }
+                AndroidView(
+                    factory = { ctx ->
+                        WebView(ctx).apply {
+                            settings.javaScriptEnabled = true
+                            settings.domStorageEnabled = true
+                            CookieManager.getInstance().setAcceptCookie(true)
+                            CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                            webViewClient = object : WebViewClient() {
+                                override fun onPageFinished(view: WebView?, url: String?) {
+                                    if (url != null && url.startsWith("https://open.spotify.com")) {
+                                        val cookies = CookieManager.getInstance().getCookie(url).orEmpty()
+                                        if (cookies.contains("sp_dc=") || cookies.contains("sp_key=")) {
+                                            onConnected()
+                                        }
+                                    }
+                                }
+                            }
+                            loadUrl("https://accounts.spotify.com/en/login?continue=https%3A%2F%2Fopen.spotify.com%2F")
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize().weight(1f)
+                )
             }
         }
     }

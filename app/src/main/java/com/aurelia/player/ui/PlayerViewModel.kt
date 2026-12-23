@@ -23,6 +23,10 @@ import com.aurelia.player.media.LyricLine
 import com.aurelia.player.media.LyricsCandidate
 import com.aurelia.player.media.LyricsService
 import com.aurelia.player.media.EnrichedTrackMeta
+import com.aurelia.player.media.ExternalArtistProfile
+import com.aurelia.player.media.InternetMusicService
+import com.aurelia.player.media.OnlinePlaylistItem
+import com.aurelia.player.media.OnlineTrackItem
 import com.aurelia.player.media.MediaStoreScanner
 import com.aurelia.player.media.MetadataEnricher
 import com.aurelia.player.media.RelatedArtistItem
@@ -69,7 +73,8 @@ class PlayerViewModel @Inject constructor(
     private val visualizerEngine: AudioVisualizerEngine,
     private val geminiService: GeminiService,
     private val lyricsService: LyricsService,
-    private val metadataEnricher: MetadataEnricher
+    private val metadataEnricher: MetadataEnricher,
+    private val internetMusicService: InternetMusicService
 ) : AndroidViewModel(application) {
 
     private var controller: MediaController? = null
@@ -80,6 +85,18 @@ class PlayerViewModel @Inject constructor(
     val enrichedMeta: StateFlow<Map<Long, EnrichedTrackMeta>> = _enrichedMeta
     private val _enrichStatus = MutableStateFlow<String?>(null)
     val enrichStatus: StateFlow<String?> = _enrichStatus
+    private val _trendingSongs = MutableStateFlow<List<OnlineTrackItem>>(emptyList())
+    val trendingSongs: StateFlow<List<OnlineTrackItem>> = _trendingSongs
+    private val _chartTracks = MutableStateFlow<List<OnlineTrackItem>>(emptyList())
+    val chartTracks: StateFlow<List<OnlineTrackItem>> = _chartTracks
+    private val _chartPlaylists = MutableStateFlow<List<OnlinePlaylistItem>>(emptyList())
+    val chartPlaylists: StateFlow<List<OnlinePlaylistItem>> = _chartPlaylists
+    private val _internetLoading = MutableStateFlow(false)
+    val internetLoading: StateFlow<Boolean> = _internetLoading
+    private val _translatedLyrics = MutableStateFlow<List<String>>(emptyList())
+    val translatedLyrics: StateFlow<List<String>> = _translatedLyrics
+    private val _translatingLyrics = MutableStateFlow(false)
+    val translatingLyrics: StateFlow<Boolean> = _translatingLyrics
     private val _sortOrder = MutableStateFlow(SortOrder.RECENT)
     val sortOrder: StateFlow<SortOrder> = _sortOrder
 
@@ -251,6 +268,7 @@ class PlayerViewModel @Inject constructor(
         }
         connectMediaSession()
         startProgressTicker()
+        refreshInternetSection(force = false)
     }
 
     private fun connectMediaSession() {
@@ -365,6 +383,7 @@ class PlayerViewModel @Inject constructor(
         _currentTrack.value = track
         _durationMs.value = track.durationMs
         _lyricsOffsetMs.value = 0L
+        _translatedLyrics.value = emptyList()
         lastSyncedLyric = ""
         WidgetState.lyricBlock = ""
         WidgetState.title = track.title
@@ -522,6 +541,50 @@ class PlayerViewModel @Inject constructor(
             _enrichStatus.value = "Enriched $updated tracks from iTunes"
             delay(3500)
             _enrichStatus.value = null
+        }
+    }
+
+    fun refreshInternetSection(force: Boolean = false) {
+        if (_internetLoading.value) return
+        viewModelScope.launch {
+            _internetLoading.value = true
+            runCatching { _trendingSongs.value = internetMusicService.fetchTrendingSongs(force) }
+            runCatching { _chartTracks.value = internetMusicService.fetchChartTracks(force) }
+            runCatching { _chartPlaylists.value = internetMusicService.fetchChartPlaylists(force) }
+            _internetLoading.value = false
+        }
+    }
+
+    suspend fun fetchOnlinePlaylistTracks(playlistId: String): List<OnlineTrackItem> =
+        internetMusicService.fetchPlaylistTracks(playlistId)
+
+    suspend fun fetchExternalArtistProfile(artistName: String): ExternalArtistProfile =
+        internetMusicService.fetchExternalArtistProfile(artistName)
+
+    suspend fun fetchSimilarSongs(artist: String, title: String): List<OnlineTrackItem> =
+        internetMusicService.fetchSimilarSongs(artist, title)
+
+    fun findLocalMatch(artist: String, title: String): Track? {
+        val normTitle = title.lowercase().substringBefore("(").substringBefore("[").trim()
+        val normArtist = artist.lowercase().substringBefore(",").substringBefore("feat").trim()
+        return _rawTracks.value.firstOrNull { t ->
+            val tt = t.title.lowercase().substringBefore("(").substringBefore("[").trim()
+            val ta = t.artist.lowercase()
+            tt == normTitle && (normArtist.isBlank() || ta.contains(normArtist) || normArtist.contains(ta.substringBefore(",")))
+        }
+    }
+
+    fun translateCurrentLyrics(targetLang: String) {
+        val track = _currentTrack.value ?: return
+        val srcLines = _lyricsLines.value.map { it.text }
+        if (srcLines.isEmpty() || targetLang == "off") {
+            _translatedLyrics.value = emptyList()
+            return
+        }
+        viewModelScope.launch {
+            _translatingLyrics.value = true
+            _translatedLyrics.value = internetMusicService.translateLyrics(track.id, srcLines, targetLang)
+            _translatingLyrics.value = false
         }
     }
 
@@ -805,10 +868,12 @@ class PlayerViewModel @Inject constructor(
                 tracks = _rawTracks.value,
                 currentTrack = _currentTrack.value
             )
+            val validIds = _rawTracks.value.map { it.id }.toSet()
             val autoDraft = reply.autoCreatePlaylist
-            val finalText = if (autoDraft != null && autoDraft.trackIds.isNotEmpty()) {
-                createPlaylist(autoDraft.name, autoDraft.trackIds, autoDraft.category, autoDraft.description)
-                reply.text + "\n\nSaved playlist \"${autoDraft.name}\" (${autoDraft.trackIds.size} tracks) in Library → Playlists."
+            val verifiedIds = autoDraft?.trackIds?.filter { it in validIds }?.distinct().orEmpty()
+            val finalText = if (autoDraft != null && verifiedIds.isNotEmpty()) {
+                createPlaylist(autoDraft.name, verifiedIds, autoDraft.category, autoDraft.description)
+                reply.text + "\n\nSaved playlist \"${autoDraft.name}\" (${verifiedIds.size} tracks) in Library → Playlists."
             } else {
                 reply.text
             }
@@ -829,13 +894,24 @@ class PlayerViewModel @Inject constructor(
         viewModelScope.launch {
             val res = geminiService.autoOrganizePlaylists(geminiApiKey.value, geminiModel.value, _rawTracks.value)
             if (res.isSuccess) {
-                val drafts = res.getOrThrow()
-                drafts.forEach { createPlaylist(it.name, it.trackIds, it.category, it.description) }
-                val summary = drafts.joinToString("\n") { "• ${it.name} (${it.trackIds.size} tracks)" }
-                _aiMessages.value = _aiMessages.value + AiMessage(
-                    isUser = false,
-                    text = "Created ${drafts.size} smart playlists. Open Library → Playlists to explore them:\n$summary"
-                )
+                val validIds = _rawTracks.value.map { it.id }.toSet()
+                val drafts = res.getOrThrow().mapNotNull { d ->
+                    val realIds = d.trackIds.filter { it in validIds }.distinct()
+                    if (realIds.isEmpty()) null else d.copy(trackIds = realIds)
+                }
+                if (drafts.isEmpty()) {
+                    _aiMessages.value = _aiMessages.value + AiMessage(
+                        isUser = false,
+                        text = "Gemini didn't match valid local track IDs this time. Please tap Auto-Organize again."
+                    )
+                } else {
+                    drafts.forEach { createPlaylist(it.name, it.trackIds, it.category, it.description) }
+                    val summary = drafts.joinToString("\n") { "• ${it.name} (${it.trackIds.size} tracks)" }
+                    _aiMessages.value = _aiMessages.value + AiMessage(
+                        isUser = false,
+                        text = "Created ${drafts.size} smart playlists. Open Library → Playlists to explore them:\n$summary"
+                    )
+                }
             } else {
                 _aiMessages.value = _aiMessages.value + AiMessage(
                     isUser = false,

@@ -3,6 +3,7 @@ package com.aurelia.player.ui
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,9 +26,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MoreVert
@@ -37,10 +38,10 @@ import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -48,14 +49,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -63,12 +70,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.aurelia.player.data.PlaylistEntity
 import coil.compose.AsyncImage
+import com.aurelia.player.data.GlassProfile
+import com.aurelia.player.data.PlaylistEntity
 import com.aurelia.player.data.Track
+import com.aurelia.player.media.EmbeddedArtRequest
+import com.aurelia.player.media.ExternalArtistProfile
+import com.aurelia.player.media.InternetMusicService
 import com.aurelia.player.media.MetadataEnricher
+import com.aurelia.player.media.OnlinePlaylistItem
+import com.aurelia.player.media.OnlineTrackItem
 import com.aurelia.player.media.RelatedArtistItem
-import androidx.compose.ui.layout.ContentScale
 import com.aurelia.player.ui.glass.GlassTier
 import com.aurelia.player.ui.glass.LiquidGlassButton
 import com.aurelia.player.ui.glass.LiquidGlassCapsule
@@ -76,10 +88,120 @@ import com.aurelia.player.ui.glass.LiquidGlassDivider
 import com.aurelia.player.ui.glass.LiquidGlassPanel
 import com.aurelia.player.ui.glass.LiquidGlassSectionHeader
 import com.aurelia.player.ui.glass.LocalAdaptiveAccent
+import com.aurelia.player.ui.glass.LocalGlassProfile
+import java.io.File
+
+/** Sleek centered swipe-down handle replacing bulky back arrows. */
+@Composable
+private fun SwipeGrabHandle(onClose: () -> Unit) {
+    var dragY by remember { mutableFloatStateOf(0f) }
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .pointerInput(Unit) {
+                detectVerticalDragGestures(
+                    onDragStart = { dragY = 0f },
+                    onVerticalDrag = { _, d -> dragY += d },
+                    onDragEnd = {
+                        if (dragY > 56f) onClose()
+                        dragY = 0f
+                    },
+                    onDragCancel = { dragY = 0f }
+                )
+            }
+            .clickable(onClick = onClose)
+            .padding(vertical = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .width(44.dp)
+                .height(4.5.dp)
+                .clip(CircleShape)
+                .background(AureliaPalette.inkPrimary.copy(alpha = 0.36f))
+        )
+    }
+}
+
+/** Shared optical backdrop for every detail screen (album art or custom wallpaper + blur). */
+@Composable
+private fun DetailGlassBackdrop(
+    albumTrack: Track? = null,
+    remoteArtUrl: String? = null,
+    preferAlbumArt: Boolean = false
+) {
+    val accent = LocalAdaptiveAccent.current
+    val profile = LocalGlassProfile.current
+    val customPath = AureliaUiPrefs.customBgPath
+    val customFile = remember(customPath) { customPath?.let { File(it) }?.takeIf { it.exists() } }
+    val blurAmt = AureliaUiPrefs.bgBlurDp.coerceIn(0f, 48f).dp
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        accent.copy(alpha = if (lightMode) 0.24f else 0.34f),
+                        AureliaPalette.backgroundMid,
+                        AureliaPalette.backgroundBase
+                    )
+                )
+            )
+    ) {
+        val useArt = preferAlbumArt && (albumTrack != null || !remoteArtUrl.isNullOrBlank())
+        when {
+            useArt && profile != GlassProfile.PERFORMANCE -> {
+                AsyncImage(
+                    model = if (!remoteArtUrl.isNullOrBlank()) remoteArtUrl else EmbeddedArtRequest(albumTrack!!.uri),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .blur((blurAmt + 26.dp).coerceAtMost(72.dp))
+                        .graphicsLayer { alpha = if (lightMode) 0.42f else 0.56f }
+                )
+            }
+            customFile != null -> {
+                AsyncImage(
+                    model = customFile,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(if (blurAmt > 0.dp && profile != GlassProfile.PERFORMANCE) Modifier.blur(blurAmt) else Modifier)
+                        .graphicsLayer { alpha = if (lightMode) 0.85f else 0.78f }
+                )
+            }
+            albumTrack != null && profile != GlassProfile.PERFORMANCE -> {
+                AsyncImage(
+                    model = EmbeddedArtRequest(albumTrack.uri),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .blur((blurAmt + 26.dp).coerceAtMost(78.dp))
+                        .graphicsLayer { alpha = if (lightMode) 0.28f else 0.38f }
+                )
+            }
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            if (lightMode) Color.White.copy(alpha = 0.20f) else Color(0xFF050A16).copy(alpha = 0.26f),
+                            if (lightMode) Color.White.copy(alpha = 0.42f) else Color(0xFF050A16).copy(alpha = 0.52f)
+                        )
+                    )
+                )
+        )
+    }
+}
 
 /**
- * Full-screen Playlist / Daily Mix / Smart Mix experience.
- * Completely replaces the old oversized plain-text dialog.
+ * Full-screen Playlist / Daily Mix / Smart Mix experience with Optical Liquid Glass & swipe-down dismiss.
  */
 @Composable
 fun SongListScreen(
@@ -106,7 +228,6 @@ fun SongListScreen(
                 it.album.contains(filterQuery, true)
         }
     }
-
     val totalMin = remember(list) { list.sumOf { it.durationMs } / 60_000L }
 
     fun handleSwipe(t: Track, action: SwipeTrackAction) {
@@ -135,46 +256,31 @@ fun SongListScreen(
         onDismissRequest = onClose,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(AureliaPalette.backgroundBase)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            accent.copy(alpha = if (lightMode) 0.22f else 0.30f),
-                            Color.Transparent,
-                            Color.Transparent
-                        )
-                    )
-                )
-        ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            DetailGlassBackdrop(albumTrack = list.firstOrNull(), preferAlbumArt = false)
             LazyColumn(
                 modifier = Modifier.fillMaxSize().systemBarsPadding(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
             ) {
                 item {
-                    // Top Action Bar
+                    SwipeGrabHandle(onClose)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.End
                     ) {
-                        LiquidGlassButton(onClick = onClose, size = 40.dp) {
-                            Icon(Icons.Rounded.ArrowBack, "Back", tint = AureliaPalette.inkPrimary, modifier = Modifier.size(20.dp))
-                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            LiquidGlassButton(onClick = { showSearch = !showSearch }, size = 40.dp, highlighted = showSearch) {
+                            LiquidGlassButton(onClick = { showSearch = !showSearch }, size = 38.dp, highlighted = showSearch) {
                                 Icon(
                                     if (showSearch) Icons.Rounded.Close else Icons.Rounded.Search,
                                     "Filter",
                                     tint = if (showSearch) Color(0xFF0A1A33) else AureliaPalette.inkPrimary,
-                                    modifier = Modifier.size(19.dp)
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
                             Box {
-                                LiquidGlassButton(onClick = { showMenu = true }, size = 40.dp) {
-                                    Icon(Icons.Rounded.MoreVert, "More", tint = AureliaPalette.inkPrimary, modifier = Modifier.size(19.dp))
+                                LiquidGlassButton(onClick = { showMenu = true }, size = 38.dp) {
+                                    Icon(Icons.Rounded.MoreVert, "More", tint = AureliaPalette.inkPrimary, modifier = Modifier.size(18.dp))
                                 }
                                 DropdownMenu(
                                     expanded = showMenu,
@@ -184,18 +290,12 @@ fun SongListScreen(
                                     DropdownMenuItem(
                                         text = { Text("Add all to queue", color = AureliaPalette.inkPrimary) },
                                         leadingIcon = { Icon(Icons.Rounded.PlaylistPlay, null, tint = AureliaPalette.inkPrimary) },
-                                        onClick = {
-                                            viewModel.enqueueMultiple(displayed, next = false)
-                                            showMenu = false
-                                        }
+                                        onClick = { viewModel.enqueueMultiple(displayed, next = false); showMenu = false }
                                     )
                                     DropdownMenuItem(
                                         text = { Text("Play all next", color = AureliaPalette.inkPrimary) },
                                         leadingIcon = { Icon(Icons.Rounded.QueueMusic, null, tint = AureliaPalette.inkPrimary) },
-                                        onClick = {
-                                            viewModel.enqueueMultiple(displayed, next = true)
-                                            showMenu = false
-                                        }
+                                        onClick = { viewModel.enqueueMultiple(displayed, next = true); showMenu = false }
                                     )
                                     if (playlistEntity != null) {
                                         DropdownMenuItem(
@@ -206,11 +306,7 @@ fun SongListScreen(
                                         DropdownMenuItem(
                                             text = { Text("Delete playlist", color = AureliaPalette.favorite) },
                                             leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null, tint = AureliaPalette.favorite) },
-                                            onClick = {
-                                                viewModel.deletePlaylist(playlistEntity)
-                                                showMenu = false
-                                                onClose()
-                                            }
+                                            onClick = { viewModel.deletePlaylist(playlistEntity); showMenu = false; onClose() }
                                         )
                                     }
                                 }
@@ -218,98 +314,77 @@ fun SongListScreen(
                         }
                     }
 
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(10.dp))
 
-                    // Hero Header Card with 2x2 Artwork Collage
-                    Column(
+                    LiquidGlassPanel(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                        cornerRadius = 28.dp,
+                        contentPadding = PaddingValues(18.dp),
+                        tier = GlassTier.SURFACE
                     ) {
-                        ArtworkCollage(
-                            tracks = list,
-                            corner = 26,
-                            modifier = Modifier.size(190.dp)
-                        )
-                        Spacer(Modifier.height(16.dp))
-                        if (!categoryBadge.isNullOrBlank()) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(accent.copy(alpha = if (lightMode) 0.16f else 0.24f))
-                                    .padding(horizontal = 10.dp, vertical = 3.dp)
-                            ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            ArtworkCollage(tracks = list, corner = 24, modifier = Modifier.size(174.dp))
+                            Spacer(Modifier.height(14.dp))
+                            if (!categoryBadge.isNullOrBlank()) {
+                                LiquidGlassCapsule(selected = true, onClick = {}, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 3.dp)) {
+                                    Text(categoryBadge.uppercase(), color = AureliaPalette.inkPrimary, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                                }
+                                Spacer(Modifier.height(6.dp))
+                            }
+                            Text(
+                                text = name,
+                                color = AureliaPalette.inkPrimary,
+                                fontSize = 23.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "${list.size} ${if (list.size == 1) "track" else "tracks"} • $totalMin min",
+                                color = AureliaPalette.inkSecondary,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            if (description.isNotBlank()) {
+                                Spacer(Modifier.height(6.dp))
                                 Text(
-                                    text = categoryBadge.uppercase(),
-                                    color = accent,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 1.sp
+                                    text = description,
+                                    color = AureliaPalette.inkTertiary,
+                                    fontSize = 12.5.sp,
+                                    lineHeight = 17.sp,
+                                    textAlign = TextAlign.Center
                                 )
                             }
-                            Spacer(Modifier.height(6.dp))
-                        }
-                        Text(
-                            text = name,
-                            color = AureliaPalette.inkPrimary,
-                            fontSize = 25.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            textAlign = TextAlign.Center,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = "${list.size} ${if (list.size == 1) "track" else "tracks"} • $totalMin min",
-                            color = AureliaPalette.inkSecondary,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                        if (description.isNotBlank()) {
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                text = description,
-                                color = AureliaPalette.inkTertiary,
-                                fontSize = 13.sp,
-                                lineHeight = 18.sp,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.padding(horizontal = 12.dp)
-                            )
-                        }
-                    }
-
-                    Spacer(Modifier.height(18.dp))
-
-                    // Primary Playback Actions Row
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        LiquidGlassCapsule(
-                            selected = true,
-                            onClick = {
-                                displayed.firstOrNull()?.let { viewModel.playTrack(it, displayed); onClose() }
-                            },
-                            modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(vertical = 12.dp)
-                        ) {
-                            Spacer(Modifier.weight(1f))
-                            Icon(Icons.Rounded.PlayArrow, null, tint = AureliaPalette.inkPrimary, modifier = Modifier.size(20.dp))
-                            Text("Play", color = AureliaPalette.inkPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                            Spacer(Modifier.weight(1f))
-                        }
-                        LiquidGlassCapsule(
-                            selected = false,
-                            onClick = {
-                                val s = displayed.shuffled()
-                                s.firstOrNull()?.let { viewModel.playTrack(it, s); onClose() }
-                            },
-                            modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(vertical = 12.dp)
-                        ) {
-                            Spacer(Modifier.weight(1f))
-                            Icon(Icons.Rounded.Shuffle, null, tint = AureliaPalette.inkPrimary, modifier = Modifier.size(18.dp))
-                            Text("Shuffle", color = AureliaPalette.inkPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                            Spacer(Modifier.weight(1f))
+                            Spacer(Modifier.height(14.dp))
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                LiquidGlassCapsule(
+                                    selected = true,
+                                    onClick = { displayed.firstOrNull()?.let { viewModel.playTrack(it, displayed); onClose() } },
+                                    modifier = Modifier.weight(1f),
+                                    contentPadding = PaddingValues(vertical = 11.dp)
+                                ) {
+                                    Spacer(Modifier.weight(1f))
+                                    Icon(Icons.Rounded.PlayArrow, null, tint = AureliaPalette.inkPrimary, modifier = Modifier.size(20.dp))
+                                    Text("Play", color = AureliaPalette.inkPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                    Spacer(Modifier.weight(1f))
+                                }
+                                LiquidGlassCapsule(
+                                    selected = false,
+                                    onClick = { val s = displayed.shuffled(); s.firstOrNull()?.let { viewModel.playTrack(it, s); onClose() } },
+                                    modifier = Modifier.weight(1f),
+                                    contentPadding = PaddingValues(vertical = 11.dp)
+                                ) {
+                                    Spacer(Modifier.weight(1f))
+                                    Icon(Icons.Rounded.Shuffle, null, tint = AureliaPalette.inkPrimary, modifier = Modifier.size(18.dp))
+                                    Text("Shuffle", color = AureliaPalette.inkPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                    Spacer(Modifier.weight(1f))
+                                }
+                            }
                         }
                     }
 
@@ -331,17 +406,12 @@ fun SongListScreen(
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
-
-                    Spacer(Modifier.height(18.dp))
+                    Spacer(Modifier.height(14.dp))
                 }
 
                 if (displayed.isEmpty()) {
                     item {
-                        LiquidGlassPanel(
-                            modifier = Modifier.fillMaxWidth(),
-                            tier = GlassTier.SUBTLE,
-                            contentPadding = PaddingValues(24.dp)
-                        ) {
+                        LiquidGlassPanel(modifier = Modifier.fillMaxWidth(), tier = GlassTier.SUBTLE, contentPadding = PaddingValues(24.dp)) {
                             Text(
                                 text = if (filterQuery.isBlank()) "No tracks in this playlist yet." else "No tracks match \"$filterQuery\".",
                                 color = AureliaPalette.inkSecondary,
@@ -360,12 +430,9 @@ fun SongListScreen(
                             onSwipeAction = { handleSwipe(track, it) },
                             onMenuClick = { menuTrack = track }
                         )
-                        if (idx < displayed.lastIndex) {
-                            LiquidGlassDivider(Modifier.padding(start = 70.dp, end = 12.dp))
-                        }
+                        if (idx < displayed.lastIndex) LiquidGlassDivider(Modifier.padding(start = 70.dp, end = 12.dp))
                     }
                 }
-
                 item { Spacer(Modifier.height(36.dp)) }
             }
         }
@@ -373,8 +440,138 @@ fun SongListScreen(
 }
 
 /**
- * Dedicated Album Detail Screen with cover art, release info, expandable description,
- * artist jump link, and numbered track listing.
+ * Online Playlist Viewer for the Home "Internet" section (local play or yt-dlp download).
+ */
+@Composable
+fun OnlinePlaylistScreen(
+    playlist: OnlinePlaylistItem,
+    viewModel: PlayerViewModel,
+    onClose: () -> Unit
+) {
+    val context = LocalContext.current
+    val accent = LocalAdaptiveAccent.current
+    var tracks by remember(playlist.id) { mutableStateOf<List<OnlineTrackItem>>(emptyList()) }
+    var loading by remember(playlist.id) { mutableStateOf(true) }
+
+    LaunchedEffect(playlist.id) {
+        loading = true
+        tracks = viewModel.fetchOnlinePlaylistTracks(playlist.id)
+        loading = false
+    }
+
+    Dialog(
+        onDismissRequest = onClose,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            DetailGlassBackdrop(remoteArtUrl = playlist.artworkUrl, preferAlbumArt = true)
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().systemBarsPadding(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                item {
+                    SwipeGrabHandle(onClose)
+                    Spacer(Modifier.height(8.dp))
+                    LiquidGlassPanel(modifier = Modifier.fillMaxWidth(), cornerRadius = 26.dp, tier = GlassTier.SURFACE) {
+                        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                            if (!playlist.artworkUrl.isNullOrBlank()) {
+                                AsyncImage(
+                                    model = playlist.artworkUrl,
+                                    contentDescription = playlist.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.size(168.dp).clip(RoundedCornerShape(22.dp))
+                                )
+                            }
+                            Spacer(Modifier.height(12.dp))
+                            Text(playlist.title, color = AureliaPalette.inkPrimary, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
+                            Text("${playlist.subtitle} • ${playlist.trackCount} tracks", color = AureliaPalette.inkSecondary, fontSize = 12.5.sp)
+                            Text("Tap a song to play locally or download via yt-dlp", color = AureliaPalette.inkTertiary, fontSize = 11.sp)
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+                if (loading) {
+                    item {
+                        Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = accent)
+                        }
+                    }
+                } else {
+                    itemsIndexed(tracks, key = { idx, t -> "opl_${idx}_${t.id}" }) { _, ot ->
+                        val local = viewModel.findLocalMatch(ot.artist, ot.title)
+                        OnlineTrackGlassRow(
+                            item = ot,
+                            inLibrary = local != null,
+                            onClick = {
+                                if (local != null) viewModel.playTrack(local, listOf(local))
+                                else InternetMusicService.openInYtDlp(context, ot.artist, ot.title)
+                            }
+                        )
+                    }
+                }
+                item { Spacer(Modifier.height(36.dp)) }
+            }
+        }
+    }
+}
+
+/**
+ * Shared glass row for online / similar / external artist tracks.
+ */
+@Composable
+fun OnlineTrackGlassRow(
+    item: OnlineTrackItem,
+    inLibrary: Boolean,
+    onClick: () -> Unit
+) {
+    val accent = LocalAdaptiveAccent.current
+    LiquidGlassPanel(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+        cornerRadius = 18.dp,
+        contentPadding = PaddingValues(10.dp),
+        tier = GlassTier.SUBTLE
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (!item.artworkUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = item.artworkUrl,
+                    contentDescription = item.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(48.dp).clip(RoundedCornerShape(12.dp))
+                )
+            } else {
+                Box(
+                    Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(accent.copy(alpha = 0.25f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.PlayArrow, null, tint = AureliaPalette.inkPrimary)
+                }
+            }
+            Column(Modifier.weight(1f)) {
+                Text(item.title, color = AureliaPalette.inkPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    "${item.artist}${if (inLibrary) " • In Library" else " • Tap to Download"}",
+                    color = if (inLibrary) accent else AureliaPalette.inkSecondary,
+                    fontSize = 11.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            LiquidGlassButton(onClick = onClick, size = 34.dp) {
+                Icon(
+                    if (inLibrary) Icons.Rounded.PlayArrow else Icons.Rounded.Download,
+                    if (inLibrary) "Play" else "Download via yt-dlp",
+                    tint = AureliaPalette.inkPrimary,
+                    modifier = Modifier.size(17.dp)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Dedicated Album Detail Screen using the ALBUM COVER as the live blurred Liquid Glass background!
  */
 @Composable
 fun AlbumDetailScreen(
@@ -385,8 +582,10 @@ fun AlbumDetailScreen(
     onOpenArtist: (String) -> Unit
 ) {
     val current by viewModel.currentTrack.collectAsState()
+    val enrichedMap by viewModel.enrichedMeta.collectAsState()
     val accent = LocalAdaptiveAccent.current
     val first = tracks.firstOrNull()
+    val remoteArt = first?.let { enrichedMap[it.id]?.artworkUrl }
     val artistName = first?.artist ?: "Unknown Artist"
     val year = tracks.map { it.year }.firstOrNull { it > 0 } ?: 0
     val genre = tracks.map { it.genre }.firstOrNull { !MetadataEnricher.isGenericGenre(it) }
@@ -406,105 +605,90 @@ fun AlbumDetailScreen(
         onDismissRequest = onClose,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(AureliaPalette.backgroundBase)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(accent.copy(alpha = if (lightMode) 0.24f else 0.34f), Color.Transparent)
-                    )
-                )
-        ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            // Album cover used as the background inside the Album section!
+            DetailGlassBackdrop(albumTrack = first, remoteArtUrl = remoteArt, preferAlbumArt = true)
             LazyColumn(
                 modifier = Modifier.fillMaxSize().systemBarsPadding(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
             ) {
                 item {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        LiquidGlassButton(onClick = onClose, size = 40.dp) {
-                            Icon(Icons.Rounded.ArrowBack, "Back", tint = AureliaPalette.inkPrimary, modifier = Modifier.size(20.dp))
-                        }
+                    SwipeGrabHandle(onClose)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                         LiquidGlassCapsule(selected = false, onClick = { viewModel.enqueueMultiple(tracks, false) }) {
                             Icon(Icons.Rounded.PlaylistPlay, null, tint = AureliaPalette.inkPrimary, modifier = Modifier.size(16.dp))
                             Text("Queue All", color = AureliaPalette.inkPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
 
+                    Spacer(Modifier.height(10.dp))
+
+                    LiquidGlassPanel(modifier = Modifier.fillMaxWidth(), cornerRadius = 28.dp, tier = GlassTier.SURFACE) {
+                        Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                            if (!remoteArt.isNullOrBlank()) {
+                                AsyncImage(
+                                    model = remoteArt,
+                                    contentDescription = albumName,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.size(192.dp).clip(RoundedCornerShape(24.dp))
+                                )
+                            } else if (first != null) {
+                                TrackArt(first, size = 192, corner = 24, elevation = 14)
+                            }
+                            Spacer(Modifier.height(14.dp))
+                            Text(albumName, color = AureliaPalette.inkPrimary, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "$artistName  ›",
+                                color = accent,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { onOpenArtist(artistName) }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                            val metaParts = buildList {
+                                if (year > 0) add(year.toString())
+                                if (!genre.isNullOrBlank()) add(genre)
+                                add("${tracks.size} tracks")
+                                add("$totalMin min")
+                            }.joinToString(" • ")
+                            Text(metaParts, color = AureliaPalette.inkTertiary, fontSize = 12.sp)
+                            Spacer(Modifier.height(14.dp))
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                LiquidGlassCapsule(
+                                    selected = true,
+                                    onClick = { first?.let { viewModel.playTrack(it, tracks) } },
+                                    modifier = Modifier.weight(1f),
+                                    contentPadding = PaddingValues(vertical = 11.dp)
+                                ) {
+                                    Spacer(Modifier.weight(1f))
+                                    Icon(Icons.Rounded.PlayArrow, null, tint = AureliaPalette.inkPrimary, modifier = Modifier.size(20.dp))
+                                    Text("Play Album", color = AureliaPalette.inkPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                    Spacer(Modifier.weight(1f))
+                                }
+                                LiquidGlassCapsule(
+                                    selected = false,
+                                    onClick = { val s = tracks.shuffled(); s.firstOrNull()?.let { viewModel.playTrack(it, s) } },
+                                    modifier = Modifier.weight(1f),
+                                    contentPadding = PaddingValues(vertical = 11.dp)
+                                ) {
+                                    Spacer(Modifier.weight(1f))
+                                    Icon(Icons.Rounded.Shuffle, null, tint = AureliaPalette.inkPrimary, modifier = Modifier.size(18.dp))
+                                    Text("Shuffle", color = AureliaPalette.inkPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                    Spacer(Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    }
+
                     Spacer(Modifier.height(16.dp))
 
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        if (first != null) {
-                            TrackArt(first, size = 200, corner = 26, elevation = 16)
-                        }
-                        Spacer(Modifier.height(16.dp))
-                        Text(
-                            text = albumName,
-                            color = AureliaPalette.inkPrimary,
-                            fontSize = 24.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            textAlign = TextAlign.Center
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = "$artistName  ›",
-                            color = accent,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable { onOpenArtist(artistName) }
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
-                        val metaParts = buildList {
-                            if (year > 0) add(year.toString())
-                            if (!genre.isNullOrBlank()) add(genre)
-                            add("${tracks.size} tracks")
-                            add("$totalMin min")
-                        }.joinToString(" • ")
-                        Text(metaParts, color = AureliaPalette.inkTertiary, fontSize = 12.sp)
-                    }
-
-                    Spacer(Modifier.height(18.dp))
-
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        LiquidGlassCapsule(
-                            selected = true,
-                            onClick = { first?.let { viewModel.playTrack(it, tracks) } },
-                            modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(vertical = 12.dp)
-                        ) {
-                            Spacer(Modifier.weight(1f))
-                            Icon(Icons.Rounded.PlayArrow, null, tint = AureliaPalette.inkPrimary, modifier = Modifier.size(20.dp))
-                            Text("Play Album", color = AureliaPalette.inkPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                            Spacer(Modifier.weight(1f))
-                        }
-                        LiquidGlassCapsule(
-                            selected = false,
-                            onClick = { tracks.shuffled().firstOrNull()?.let { viewModel.playTrack(it, tracks.shuffled()) } },
-                            modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(vertical = 12.dp)
-                        ) {
-                            Spacer(Modifier.weight(1f))
-                            Icon(Icons.Rounded.Shuffle, null, tint = AureliaPalette.inkPrimary, modifier = Modifier.size(18.dp))
-                            Text("Shuffle", color = AureliaPalette.inkPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                            Spacer(Modifier.weight(1f))
-                        }
-                    }
-
-                    Spacer(Modifier.height(18.dp))
-
-                    // Album Description Card (Expandable)
                     if (!loadingAbout && !aboutText.isNullOrBlank() && !aboutText!!.startsWith("No verified Wikipedia")) {
                         LiquidGlassPanel(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .animateContentSize()
-                                .clickable { bioExpanded = !bioExpanded },
-                            cornerRadius = 20.dp,
+                            modifier = Modifier.fillMaxWidth().animateContentSize().clickable { bioExpanded = !bioExpanded },
+                            cornerRadius = 22.dp,
                             tier = GlassTier.SUBTLE
                         ) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -521,9 +705,9 @@ fun AlbumDetailScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Spacer(Modifier.height(6.dp))
-                            Text("Source: Wikipedia", color = AureliaPalette.inkTertiary, fontSize = 10.5.sp)
+                            Text("Source: Wikipedia (saved offline)", color = AureliaPalette.inkTertiary, fontSize = 10.5.sp)
                         }
-                        Spacer(Modifier.height(18.dp))
+                        Spacer(Modifier.height(16.dp))
                     }
 
                     LiquidGlassSectionHeader("Tracklist")
@@ -531,15 +715,21 @@ fun AlbumDetailScreen(
                 }
 
                 itemsIndexed(tracks, key = { idx, t -> "alb_${idx}_${t.id}" }) { idx, track ->
-                    TrackRowItem(
-                        track = track,
-                        isCurrent = track.id == current?.id,
-                        showAlbum = false,
-                        trackNumber = idx + 1,
-                        onClick = { viewModel.playTrack(track, tracks) },
-                        onMenuClick = { menuTrack = track }
-                    )
-                    if (idx < tracks.lastIndex) LiquidGlassDivider(Modifier.padding(start = 42.dp, end = 12.dp))
+                    LiquidGlassPanel(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                        cornerRadius = 18.dp,
+                        contentPadding = PaddingValues(4.dp),
+                        tier = GlassTier.SUBTLE
+                    ) {
+                        TrackRowItem(
+                            track = track,
+                            isCurrent = track.id == current?.id,
+                            showAlbum = false,
+                            trackNumber = idx + 1,
+                            onClick = { viewModel.playTrack(track, tracks) },
+                            onMenuClick = { menuTrack = track }
+                        )
+                    }
                 }
                 item { Spacer(Modifier.height(36.dp)) }
             }
@@ -548,8 +738,7 @@ fun AlbumDetailScreen(
 }
 
 /**
- * Dedicated Artist Profile Screen with hero artwork, genres, expandable biography,
- * popular tracks, discography/albums, and related artists from the library.
+ * Dedicated Artist Profile Screen — works for BOTH local library artists AND external similar artists!
  */
 @Composable
 fun ArtistDetailScreen(
@@ -560,6 +749,7 @@ fun ArtistDetailScreen(
     onOpenAlbum: (String) -> Unit,
     onOpenArtist: (String) -> Unit
 ) {
+    val context = LocalContext.current
     val current by viewModel.currentTrack.collectAsState()
     val accent = LocalAdaptiveAccent.current
     val artistTracks = remember(allTracks, artistName) { allTracks.filter { it.artist == artistName } }
@@ -568,117 +758,101 @@ fun ArtistDetailScreen(
     val genres = remember(artistTracks) {
         artistTracks.map { it.genre }.filter { !MetadataEnricher.isGenericGenre(it) }.distinct().take(4)
     }
+
     var relatedArtists by remember(artistName) { mutableStateOf<List<RelatedArtistItem>>(emptyList()) }
+    var externalProfile by remember(artistName) { mutableStateOf<ExternalArtistProfile?>(null) }
     var bioText by remember(artistName) { mutableStateOf<String?>(null) }
     var bioExpanded by remember { mutableStateOf(false) }
 
-    LaunchedEffect(artistName) {
-        bioText = viewModel.about("$artistName musician")
-    }
-    LaunchedEffect(artistName) {
-        relatedArtists = viewModel.fetchRelatedArtists(artistName)
-    }
+    LaunchedEffect(artistName) { bioText = viewModel.about("$artistName musician") }
+    LaunchedEffect(artistName) { relatedArtists = viewModel.fetchRelatedArtists(artistName) }
+    LaunchedEffect(artistName) { externalProfile = viewModel.fetchExternalArtistProfile(artistName) }
 
     Dialog(
         onDismissRequest = onClose,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(AureliaPalette.backgroundBase)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(accent.copy(alpha = if (lightMode) 0.24f else 0.34f), Color.Transparent)
-                    )
-                )
-        ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            DetailGlassBackdrop(
+                albumTrack = artistTracks.firstOrNull(),
+                remoteArtUrl = externalProfile?.pictureUrl,
+                preferAlbumArt = false
+            )
             LazyColumn(
                 modifier = Modifier.fillMaxSize().systemBarsPadding(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
             ) {
                 item {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        LiquidGlassButton(onClick = onClose, size = 40.dp) {
-                            Icon(Icons.Rounded.ArrowBack, "Back", tint = AureliaPalette.inkPrimary, modifier = Modifier.size(20.dp))
-                        }
-                    }
-                    Spacer(Modifier.height(14.dp))
+                    SwipeGrabHandle(onClose)
+                    Spacer(Modifier.height(8.dp))
 
-                    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                        ResponsiveTrackArt(
-                            track = artistTracks.firstOrNull(),
-                            isCircular = true,
-                            modifier = Modifier.size(164.dp)
-                        )
-                        Spacer(Modifier.height(14.dp))
-                        Text(
-                            text = artistName,
-                            color = AureliaPalette.inkPrimary,
-                            fontSize = 28.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            textAlign = TextAlign.Center
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = "${albums.size} ${if (albums.size == 1) "album" else "albums"} • ${artistTracks.size} tracks",
-                            color = AureliaPalette.inkSecondary,
-                            fontSize = 13.sp
-                        )
-                        if (genres.isNotEmpty()) {
-                            Spacer(Modifier.height(10.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                genres.forEach { g ->
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(CircleShape)
-                                            .background(accent.copy(alpha = if (lightMode) 0.14f else 0.22f))
-                                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    LiquidGlassPanel(modifier = Modifier.fillMaxWidth(), cornerRadius = 28.dp, tier = GlassTier.SURFACE) {
+                        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                            if (!externalProfile?.pictureUrl.isNullOrBlank()) {
+                                AsyncImage(
+                                    model = externalProfile?.pictureUrl,
+                                    contentDescription = artistName,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.size(148.dp).clip(CircleShape)
+                                )
+                            } else {
+                                ResponsiveTrackArt(track = artistTracks.firstOrNull(), isCircular = true, modifier = Modifier.size(148.dp))
+                            }
+                            Spacer(Modifier.height(12.dp))
+                            Text(artistName, color = AureliaPalette.inkPrimary, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = if (artistTracks.isNotEmpty()) "${albums.size} ${if (albums.size == 1) "album" else "albums"} • ${artistTracks.size} tracks in library"
+                                       else "Recommended Online Artist",
+                                color = AureliaPalette.inkSecondary,
+                                fontSize = 12.5.sp
+                            )
+                            if (genres.isNotEmpty()) {
+                                Spacer(Modifier.height(8.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    genres.forEach { g ->
+                                        LiquidGlassCapsule(selected = true, onClick = {}, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 3.dp)) {
+                                            Text(g, color = AureliaPalette.inkPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                        }
+                                    }
+                                }
+                            }
+                            if (artistTracks.isNotEmpty()) {
+                                Spacer(Modifier.height(14.dp))
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    LiquidGlassCapsule(
+                                        selected = true,
+                                        onClick = { artistTracks.firstOrNull()?.let { viewModel.playTrack(it, artistTracks) } },
+                                        modifier = Modifier.weight(1f),
+                                        contentPadding = PaddingValues(vertical = 11.dp)
                                     ) {
-                                        Text(g, color = accent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                        Spacer(Modifier.weight(1f))
+                                        Icon(Icons.Rounded.PlayArrow, null, tint = AureliaPalette.inkPrimary, modifier = Modifier.size(20.dp))
+                                        Text("Play", color = AureliaPalette.inkPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                        Spacer(Modifier.weight(1f))
+                                    }
+                                    LiquidGlassCapsule(
+                                        selected = false,
+                                        onClick = { val s = artistTracks.shuffled(); s.firstOrNull()?.let { viewModel.playTrack(it, s) } },
+                                        modifier = Modifier.weight(1f),
+                                        contentPadding = PaddingValues(vertical = 11.dp)
+                                    ) {
+                                        Spacer(Modifier.weight(1f))
+                                        Icon(Icons.Rounded.Shuffle, null, tint = AureliaPalette.inkPrimary, modifier = Modifier.size(18.dp))
+                                        Text("Shuffle", color = AureliaPalette.inkPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                        Spacer(Modifier.weight(1f))
                                     }
                                 }
                             }
                         }
                     }
 
-                    Spacer(Modifier.height(18.dp))
+                    Spacer(Modifier.height(16.dp))
 
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        LiquidGlassCapsule(
-                            selected = true,
-                            onClick = { artistTracks.firstOrNull()?.let { viewModel.playTrack(it, artistTracks) } },
-                            modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(vertical = 12.dp)
-                        ) {
-                            Spacer(Modifier.weight(1f))
-                            Icon(Icons.Rounded.PlayArrow, null, tint = AureliaPalette.inkPrimary, modifier = Modifier.size(20.dp))
-                            Text("Play", color = AureliaPalette.inkPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                            Spacer(Modifier.weight(1f))
-                        }
-                        LiquidGlassCapsule(
-                            selected = false,
-                            onClick = { val s = artistTracks.shuffled(); s.firstOrNull()?.let { viewModel.playTrack(it, s) } },
-                            modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(vertical = 12.dp)
-                        ) {
-                            Spacer(Modifier.weight(1f))
-                            Icon(Icons.Rounded.Shuffle, null, tint = AureliaPalette.inkPrimary, modifier = Modifier.size(18.dp))
-                            Text("Shuffle", color = AureliaPalette.inkPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                            Spacer(Modifier.weight(1f))
-                        }
-                    }
-
-                    Spacer(Modifier.height(20.dp))
-
-                    // Biography Card
                     val showBio = !bioText.isNullOrBlank() && !bioText!!.startsWith("No verified Wikipedia")
                     if (showBio) {
                         LiquidGlassPanel(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .animateContentSize()
-                                .clickable { bioExpanded = !bioExpanded },
+                            modifier = Modifier.fillMaxWidth().animateContentSize().clickable { bioExpanded = !bioExpanded },
                             cornerRadius = 22.dp,
                             tier = GlassTier.SUBTLE
                         ) {
@@ -696,29 +870,59 @@ fun ArtistDetailScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Spacer(Modifier.height(6.dp))
-                            Text("Source: Wikipedia", color = AureliaPalette.inkTertiary, fontSize = 10.5.sp)
+                            Text("Source: Wikipedia (saved offline)", color = AureliaPalette.inkTertiary, fontSize = 10.5.sp)
                         }
-                        Spacer(Modifier.height(20.dp))
+                        Spacer(Modifier.height(18.dp))
                     }
-
-                    // Popular Tracks Header
-                    LiquidGlassSectionHeader("Popular Tracks")
-                    Spacer(Modifier.height(8.dp))
                 }
 
-                itemsIndexed(popularTracks, key = { idx, t -> "pop_${idx}_${t.id}" }) { idx, t ->
-                    TrackRowItem(
-                        track = t,
-                        isCurrent = t.id == current?.id,
-                        onClick = { viewModel.playTrack(t, artistTracks) },
-                        onMenuClick = { menuTrack = t }
-                    )
-                    if (idx < popularTracks.lastIndex) LiquidGlassDivider(Modifier.padding(start = 70.dp, end = 12.dp))
+                if (popularTracks.isNotEmpty()) {
+                    item {
+                        LiquidGlassSectionHeader("In Your Library")
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    itemsIndexed(popularTracks, key = { idx, t -> "pop_${idx}_${t.id}" }) { idx, t ->
+                        LiquidGlassPanel(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                            cornerRadius = 18.dp,
+                            contentPadding = PaddingValues(4.dp),
+                            tier = GlassTier.SUBTLE
+                        ) {
+                            TrackRowItem(
+                                track = t,
+                                isCurrent = t.id == current?.id,
+                                onClick = { viewModel.playTrack(t, artistTracks) },
+                                onMenuClick = { menuTrack = t }
+                            )
+                        }
+                    }
+                }
+
+                val topOnline = externalProfile?.topSongs.orEmpty()
+                if (topOnline.isNotEmpty()) {
+                    item {
+                        Spacer(Modifier.height(18.dp))
+                        LiquidGlassSectionHeader("Top Recommended Songs")
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    itemsIndexed(topOnline, key = { idx, t -> "top_${idx}_${t.id}" }) { _, ot ->
+                        val local = viewModel.findLocalMatch(ot.artist, ot.title)
+                        Box(Modifier.padding(vertical = 3.dp)) {
+                            OnlineTrackGlassRow(
+                                item = ot,
+                                inLibrary = local != null,
+                                onClick = {
+                                    if (local != null) viewModel.playTrack(local, listOf(local))
+                                    else InternetMusicService.openInYtDlp(context, ot.artist, ot.title)
+                                }
+                            )
+                        }
+                    }
                 }
 
                 if (albums.isNotEmpty()) {
                     item {
-                        Spacer(Modifier.height(22.dp))
+                        Spacer(Modifier.height(20.dp))
                         LiquidGlassSectionHeader("Discography")
                         Spacer(Modifier.height(10.dp))
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -739,23 +943,20 @@ fun ArtistDetailScreen(
 
                 if (relatedArtists.isNotEmpty()) {
                     item {
-                        Spacer(Modifier.height(22.dp))
-                        LiquidGlassSectionHeader("Related Artists")
+                        Spacer(Modifier.height(20.dp))
+                        LiquidGlassSectionHeader("Similar Artists")
                         Spacer(Modifier.height(10.dp))
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             items(relatedArtists, key = { "rel_${it.name}" }) { rel ->
                                 LiquidGlassPanel(
                                     modifier = Modifier
                                         .width(124.dp)
-                                        .clickable(enabled = rel.inLibrary) { onOpenArtist(rel.name) },
+                                        .clickable { onOpenArtist(rel.name) },
                                     cornerRadius = 18.dp,
                                     contentPadding = PaddingValues(10.dp),
                                     tier = GlassTier.SURFACE
                                 ) {
-                                    Column(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalAlignment = Alignment.CenterHorizontally
-                                    ) {
+                                    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                                         if (!rel.pictureUrl.isNullOrBlank()) {
                                             AsyncImage(
                                                 model = rel.pictureUrl,
@@ -765,32 +966,16 @@ fun ArtistDetailScreen(
                                             )
                                         } else {
                                             Box(
-                                                modifier = Modifier
-                                                    .size(72.dp)
-                                                    .clip(CircleShape)
-                                                    .background(accent.copy(alpha = 0.25f)),
+                                                Modifier.size(72.dp).clip(CircleShape).background(accent.copy(alpha = 0.25f)),
                                                 contentAlignment = Alignment.Center
                                             ) {
-                                                Text(
-                                                    rel.name.take(1).uppercase(),
-                                                    color = AureliaPalette.inkPrimary,
-                                                    fontWeight = FontWeight.Bold,
-                                                    fontSize = 22.sp
-                                                )
+                                                Text(rel.name.take(1).uppercase(), color = AureliaPalette.inkPrimary, fontWeight = FontWeight.Bold, fontSize = 22.sp)
                                             }
                                         }
                                         Spacer(Modifier.height(8.dp))
+                                        Text(rel.name, color = AureliaPalette.inkPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
                                         Text(
-                                            rel.name,
-                                            color = AureliaPalette.inkPrimary,
-                                            fontSize = 12.5.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            textAlign = TextAlign.Center
-                                        )
-                                        Text(
-                                            if (rel.inLibrary) "In Library" else "Similar Artist",
+                                            if (rel.inLibrary) "In Library" else "Explore Songs",
                                             color = if (rel.inLibrary) accent else AureliaPalette.inkTertiary,
                                             fontSize = 10.sp,
                                             fontWeight = FontWeight.Medium
@@ -801,7 +986,6 @@ fun ArtistDetailScreen(
                         }
                     }
                 }
-
                 item { Spacer(Modifier.height(36.dp)) }
             }
         }
@@ -809,7 +993,7 @@ fun ArtistDetailScreen(
 }
 
 /**
- * Full Song Information & File Metadata Sheet (replaces tiny unscrollable overlay box).
+ * Full Song Information, File Metadata & Similar Songs Sheet (Optical Liquid Glass + album bg + yt-dlp).
  */
 @Composable
 fun SongInfoSheet(
@@ -819,54 +1003,58 @@ fun SongInfoSheet(
     onOpenAlbum: (String) -> Unit,
     onOpenArtist: (String) -> Unit
 ) {
+    val context = LocalContext.current
     val accent = LocalAdaptiveAccent.current
     val enrichedMap by viewModel.enrichedMeta.collectAsState()
     val enrichedForTrack = enrichedMap[track.id]
     var details by remember(track.id) { mutableStateOf<TrackFileDetails?>(null) }
+    var similarSongs by remember(track.id) { mutableStateOf<List<OnlineTrackItem>>(emptyList()) }
 
     LaunchedEffect(track.id, enrichedForTrack) {
         details = viewModel.extractFullMetadata(track)
+    }
+    LaunchedEffect(track.id) {
+        similarSongs = viewModel.fetchSimilarSongs(track.artist, track.title)
     }
 
     Dialog(
         onDismissRequest = onClose,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(AureliaPalette.backgroundBase)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(accent.copy(alpha = if (lightMode) 0.18f else 0.25f), Color.Transparent)
-                    )
-                )
-        ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            DetailGlassBackdrop(albumTrack = track, remoteArtUrl = enrichedForTrack?.artworkUrl, preferAlbumArt = true)
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .systemBarsPadding()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 18.dp, vertical = 12.dp)
+                    .padding(horizontal = 18.dp, vertical = 6.dp)
             ) {
+                SwipeGrabHandle(onClose)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                    LiquidGlassButton(onClick = onClose, size = 40.dp) {
-                        Icon(Icons.Rounded.ArrowBack, "Back", tint = AureliaPalette.inkPrimary, modifier = Modifier.size(20.dp))
-                    }
-                    Text("Song Information", color = AureliaPalette.inkPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    Text("Song Information", color = AureliaPalette.inkPrimary, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
                     LiquidGlassButton(onClick = {
                         viewModel.enrichTrack(track, force = true)
                         viewModel.loadLyricsFor(track, forceRefresh = true)
-                    }, size = 40.dp) {
-                        Icon(Icons.Rounded.Refresh, "Refresh metadata & lyrics", tint = AureliaPalette.inkPrimary, modifier = Modifier.size(19.dp))
+                    }, size = 38.dp) {
+                        Icon(Icons.Rounded.Refresh, "Refresh metadata & lyrics", tint = AureliaPalette.inkPrimary, modifier = Modifier.size(18.dp))
                     }
                 }
 
-                Spacer(Modifier.height(18.dp))
+                Spacer(Modifier.height(14.dp))
 
                 LiquidGlassPanel(modifier = Modifier.fillMaxWidth(), cornerRadius = 24.dp, tier = GlassTier.SURFACE) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        TrackArt(track, size = 84, corner = 18)
+                        if (!enrichedForTrack?.artworkUrl.isNullOrBlank()) {
+                            AsyncImage(
+                                model = enrichedForTrack?.artworkUrl,
+                                contentDescription = track.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.size(84.dp).clip(RoundedCornerShape(18.dp))
+                            )
+                        } else {
+                            TrackArt(track, size = 84, corner = 18)
+                        }
                         Column(Modifier.weight(1f)) {
                             Text(track.title, color = AureliaPalette.inkPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 2)
                             Spacer(Modifier.height(2.dp))
@@ -878,7 +1066,7 @@ fun SongInfoSheet(
                     }
                 }
 
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(14.dp))
 
                 val d = details
                 LiquidGlassPanel(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp, tier = GlassTier.SUBTLE) {
@@ -910,6 +1098,25 @@ fun SongInfoSheet(
                     MetaRow("File Size", "%.2f MB".format(track.sizeBytes / 1048576.0))
                     MetaRow("Folder", track.folder)
                     MetaRow("Play Count", "${track.playCount} plays")
+                }
+
+                if (similarSongs.isNotEmpty()) {
+                    Spacer(Modifier.height(18.dp))
+                    LiquidGlassSectionHeader("Similar Songs")
+                    Spacer(Modifier.height(8.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        similarSongs.forEach { sim ->
+                            val local = viewModel.findLocalMatch(sim.artist, sim.title)
+                            OnlineTrackGlassRow(
+                                item = sim,
+                                inLibrary = local != null,
+                                onClick = {
+                                    if (local != null) viewModel.playTrack(local, listOf(local))
+                                    else InternetMusicService.openInYtDlp(context, sim.artist, sim.title)
+                                }
+                            )
+                        }
+                    }
                 }
 
                 Spacer(Modifier.height(16.dp))
@@ -951,7 +1158,6 @@ private fun MetaRow(label: String, value: String) {
     LiquidGlassDivider()
 }
 
-/** Clean glass fallback AboutPage keeping existing API signature for compatibility. */
 @Composable
 fun AboutPage(name: String, query: String, viewModel: PlayerViewModel, onClose: () -> Unit) {
     var text by remember(query) { mutableStateOf("Loading verified details…") }
@@ -960,32 +1166,22 @@ fun AboutPage(name: String, query: String, viewModel: PlayerViewModel, onClose: 
         onDismissRequest = onClose,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
-        Column(
-            Modifier
-                .fillMaxSize()
-                .background(AureliaPalette.backgroundBase)
-                .systemBarsPadding()
-                .padding(18.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                LiquidGlassButton(onClick = onClose, size = 40.dp) {
-                    Icon(Icons.Rounded.ArrowBack, "Back", tint = AureliaPalette.inkPrimary)
-                }
+        Box(modifier = Modifier.fillMaxSize()) {
+            DetailGlassBackdrop()
+            Column(Modifier.fillMaxSize().systemBarsPadding().padding(18.dp)) {
+                SwipeGrabHandle(onClose)
+                Spacer(Modifier.height(6.dp))
                 Text(name, color = AureliaPalette.inkPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            Spacer(Modifier.height(16.dp))
-            LiquidGlassPanel(
-                modifier = Modifier.fillMaxWidth().weight(1f),
-                cornerRadius = 22.dp,
-                tier = GlassTier.SUBTLE
-            ) {
-                Text(
-                    text = text,
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    color = AureliaPalette.inkSecondary,
-                    fontSize = 15.sp,
-                    lineHeight = 23.sp
-                )
+                Spacer(Modifier.height(14.dp))
+                LiquidGlassPanel(modifier = Modifier.fillMaxWidth().weight(1f), cornerRadius = 22.dp, tier = GlassTier.SUBTLE) {
+                    Text(
+                        text = text,
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                        color = AureliaPalette.inkSecondary,
+                        fontSize = 15.sp,
+                        lineHeight = 23.sp
+                    )
+                }
             }
         }
     }

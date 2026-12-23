@@ -29,6 +29,7 @@ enum class HomeSection(val label: String) {
     PLAYLISTS("Favorite Playlists"),
     ALBUMS("Recommended Albums"),
     ARTISTS("Favorite Artists"),
+    INTERNET("Internet Charts & Videos"),
     QUICK_ACCESS("Quick Library Access")
 }
 
@@ -80,6 +81,8 @@ object AureliaUiPrefs {
     var spotifyClientId by mutableStateOf("")
     var ytMusicHelperEnabled by mutableStateOf(false)
     var autoEnrichEnabled by mutableStateOf(true)
+    var spotifyWebConnected by mutableStateOf(false)
+    var lyricsTranslateLang by mutableStateOf("en")
 
     fun ensureLoaded(context: Context) {
         if (loaded) return
@@ -108,6 +111,8 @@ object AureliaUiPrefs {
         spotifyClientId = p.getString("spotify_client_id", "").orEmpty()
         ytMusicHelperEnabled = p.getBoolean("yt_music_helper", false)
         autoEnrichEnabled = p.getBoolean("auto_enrich", true)
+        spotifyWebConnected = p.getBoolean("spotify_web_connected", false)
+        lyricsTranslateLang = p.getString("lyrics_translate_lang", "en").orEmpty().ifBlank { "en" }
     }
 
     fun persist(context: Context) {
@@ -129,6 +134,8 @@ object AureliaUiPrefs {
             .putString("spotify_client_id", spotifyClientId.trim())
             .putBoolean("yt_music_helper", ytMusicHelperEnabled)
             .putBoolean("auto_enrich", autoEnrichEnabled)
+            .putBoolean("spotify_web_connected", spotifyWebConnected)
+            .putString("lyrics_translate_lang", lyricsTranslateLang)
             .apply()
     }
 

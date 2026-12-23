@@ -645,7 +645,7 @@ class PlayerViewModel @Inject constructor(
         val srcLines = if (_lyricsLines.value.isNotEmpty()) {
             _lyricsLines.value.map { it.text }
         } else {
-            _lyricsText.value?.lines()?.map { it.trim() }?.filter { it.isNotBlank() }.orEmpty()
+            _plainLyrics.value?.lines()?.map { it.trim() }?.filter { it.isNotBlank() }.orEmpty()
         }
         if (srcLines.isEmpty() || targetLang == "off") {
             _translatedLyrics.value = emptyList()

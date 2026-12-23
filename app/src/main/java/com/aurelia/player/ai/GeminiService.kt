@@ -156,7 +156,7 @@ class GeminiService @Inject constructor() {
                             val errMsg = runCatching { JSONObject(body).optJSONObject("error")?.optString("message") }.getOrNull()
                             lastErr = "HTTP ${resp.code} ($model): ${errMsg?.take(120) ?: "error"}"
                             // If search tool caused 400/404, try next iteration without search
-                            if (enableSearch && (resp.code == 400 || resp.code == 403)) continue
+                            if (enableSearch && (resp.code == 400 || resp.code == 403)) return@use
                         }
                     }
                 } catch (e: Throwable) {

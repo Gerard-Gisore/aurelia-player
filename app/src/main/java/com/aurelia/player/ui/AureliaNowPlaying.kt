@@ -3,6 +3,8 @@ package com.aurelia.player.ui
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -48,26 +50,27 @@ fun AureliaNowPlaying(track: Track, viewModel: PlayerViewModel, onClose: () -> U
         Modifier.fillMaxSize().background(shade(0xFF07122B))
             .background(Brush.verticalGradient(listOf(accent.copy(0.55f), accent.copy(0.12f), Color.Transparent)))
             .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) {}
-            .systemBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp),
+            .systemBarsPadding().padding(horizontal = 22.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             TextButton(onClick = onClose) { Text("⌄ Close", color = Ink) }
             TextButton(onClick = onMore) { Text("More options", color = Ink) }
         }
-        Box(Modifier.swipeSkip(viewModel)) { TrackArt(track, size = 300, corner = 32) }
+        // Artwork takes whatever height is left, so nothing gets cut off on smaller screens
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().swipeSkip(viewModel), contentAlignment = Alignment.Center) {
+            val side = minOf(maxWidth, maxHeight).value.toInt()
+            TrackArt(track, size = side, corner = 32)
+        }
         Spacer(Modifier.height(12.dp))
         Text(line, color = Ink, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, minLines = 2,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         LiquidGlassPanel(Modifier.fillMaxWidth(), cornerRadius = 30.dp) {
             Text(track.title, color = Ink, fontSize = 21.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(track.artist, color = Ink.copy(0.75f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Slider(
-                value = drag ?: if (dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 0f,
-                onValueChange = { drag = it },
-                onValueChangeFinished = { drag?.let { viewModel.seekTo((it * dur).toLong()) }; drag = null },
-                colors = SliderDefaults.colors(thumbColor = Ink, activeTrackColor = Ink, inactiveTrackColor = Ink.copy(0.25f))
-            )
+            GlassSeek(drag ?: if (dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 0f,
+                onDrag = { drag = it },
+                onDone = { drag?.let { viewModel.seekTo((it * dur).toLong()) }; drag = null })
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(time(pos), color = Ink.copy(0.7f), fontSize = 12.sp)
                 Text(time(dur), color = Ink.copy(0.7f), fontSize = 12.sp)
@@ -143,3 +146,30 @@ fun AureliaQueue(viewModel: PlayerViewModel, onClose: () -> Unit) {
 
 private fun Modifier.graphicsLayerOffset(x: Float, y: Float) =
     this.then(Modifier.offset { IntOffset(x.roundToInt(), y.roundToInt()) })
+
+/** Slim glass track with a round knob. Tap or drag to seek. */
+@Composable
+private fun GlassSeek(value: Float, onDrag: (Float) -> Unit, onDone: () -> Unit) {
+    val drag by rememberUpdatedState(onDrag)
+    val done by rememberUpdatedState(onDone)
+    val ink = Ink
+    Canvas(
+        Modifier.fillMaxWidth().height(34.dp)
+            .pointerInput(Unit) {
+                detectTapGestures { drag(it.x / size.width); done() }
+            }
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures(onDragEnd = { done() }, onDragCancel = { done() }) { change, _ ->
+                    drag((change.position.x / size.width).coerceIn(0f, 1f))
+                }
+            }
+    ) {
+        val y = center.y
+        val x = size.width * value
+        val w = 6.dp.toPx()
+        drawLine(ink.copy(alpha = 0.22f), Offset(0f, y), Offset(size.width, y), w, StrokeCap.Round)
+        drawLine(ink, Offset(0f, y), Offset(x, y), w, StrokeCap.Round)
+        drawCircle(ink.copy(alpha = 0.25f), 13.dp.toPx(), Offset(x, y))
+        drawCircle(ink, 7.dp.toPx(), Offset(x, y))
+    }
+}

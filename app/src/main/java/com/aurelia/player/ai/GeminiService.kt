@@ -90,7 +90,7 @@ class GeminiService @Inject constructor() {
             }
         }
 
-        candidates.addAll(listOf("gemini-flash-latest", "gemini-flash-lite-latest", "gemini-2.5-flash"))
+        candidates.addAll(listOf("gemini-flash-latest", "gemini-flash-lite-latest", "gemini-2.5-flash", "gemini-2.5-flash-lite"))
         candidates.removeAll { it.startsWith("gemini-1.") || it.startsWith("gemini-2.0") }
         return candidates.distinct()
     }
@@ -102,7 +102,10 @@ class GeminiService @Inject constructor() {
         val models = discoverAvailableModels(key, preferredModel)
         var lastErr = "No reachable model"
 
-        for (model in models) {
+        for ((attempt, model) in (models + models).withIndex()) {
+            // Second pass only when Google's servers are busy
+            if (attempt >= models.size && !(lastErr.toString().contains("HTTP 503") || lastErr.toString().contains("HTTP 429"))) break
+            if (attempt == models.size) Thread.sleep(4000)
             val payload = JSONObject().apply {
                 put("system_instruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemPrompt))))
                 put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", userPrompt)))))
@@ -192,7 +195,7 @@ class GeminiService @Inject constructor() {
                     }
                 }
                 return@withContext AiReply(
-                    text = obj.optString("reply", raw).replace("**", ""),
+                    text = obj.optString("reply", raw).replace("*", ""),
                     recommendedIds = ids,
                     suggestedPlaylistName = obj.optString("suggestedPlaylistName").takeIf { it.isNotBlank() }
                 )

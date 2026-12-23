@@ -141,7 +141,8 @@ fun AureliaRoot(viewModel: PlayerViewModel) {
                 exit = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut(tween(180))
             ) {
                 currentTrack?.let { track ->
-                    NowPlayingSheet(
+                    var classic by remember { mutableStateOf(false) }
+                    if (classic) NowPlayingSheet(
                         track = track,
                         viewModel = viewModel,
                         onClose = { showNowPlaying = false },
@@ -157,6 +158,8 @@ fun AureliaRoot(viewModel: PlayerViewModel) {
                             libraryJumpFilter = "Albums" to album
                         }
                     )
+                    else AureliaNowPlaying(track, viewModel, onClose = { showNowPlaying = false },
+                        onOpenQueue = { showQueue = true }, onMore = { classic = true })
                 }
             }
 
@@ -165,7 +168,7 @@ fun AureliaRoot(viewModel: PlayerViewModel) {
                 enter = slideInVertically(initialOffsetY = { it }) + fadeIn(tween(200)),
                 exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(tween(160))
             ) {
-                QueueSheet(viewModel = viewModel, onClose = { showQueue = false })
+                AureliaQueue(viewModel = viewModel, onClose = { showQueue = false })
             }
 
             // Luminous Liquid Glass Splash Screen
@@ -275,7 +278,7 @@ private fun FloatingGlassNav(activeTab: AppTab, onSelect: (AppTab) -> Unit, modi
 }
 
 @Composable
-private fun TrackArt(track: Track, size: Int, corner: Int = 14) {
+internal fun TrackArt(track: Track, size: Int, corner: Int = 14) {
     Box(
         modifier = Modifier.size(size.dp).clip(RoundedCornerShape(corner.dp)).background(Ink.copy(0.12f)),
         contentAlignment = Alignment.Center

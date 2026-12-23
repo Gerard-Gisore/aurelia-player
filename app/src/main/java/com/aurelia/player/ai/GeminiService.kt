@@ -192,7 +192,7 @@ class GeminiService @Inject constructor() {
                     }
                 }
                 return@withContext AiReply(
-                    text = obj.optString("reply", raw),
+                    text = obj.optString("reply", raw).replace("**", ""),
                     recommendedIds = ids,
                     suggestedPlaylistName = obj.optString("suggestedPlaylistName").takeIf { it.isNotBlank() }
                 )

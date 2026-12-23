@@ -4,6 +4,9 @@ import android.app.Application
 import android.content.ComponentName
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkRequest
 import android.net.Uri
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.AndroidViewModel
@@ -93,6 +96,8 @@ class PlayerViewModel @Inject constructor(
     val chartPlaylists: StateFlow<List<OnlinePlaylistItem>> = _chartPlaylists
     private val _internetLoading = MutableStateFlow(false)
     val internetLoading: StateFlow<Boolean> = _internetLoading
+    private val _isOnline = MutableStateFlow(internetMusicService.isOnline())
+    val isOnline: StateFlow<Boolean> = _isOnline
     private val _translatedLyrics = MutableStateFlow<List<String>>(emptyList())
     val translatedLyrics: StateFlow<List<String>> = _translatedLyrics
     private val _translatingLyrics = MutableStateFlow(false)
@@ -247,6 +252,22 @@ class PlayerViewModel @Inject constructor(
     }
 
     init {
+        runCatching {
+            val cm = application.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            cm?.registerNetworkCallback(
+                NetworkRequest.Builder().build(),
+                object : ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: Network) {
+                        val wasOffline = !_isOnline.value
+                        _isOnline.value = true
+                        if (wasOffline) refreshInternetSection(force = false)
+                    }
+                    override fun onLost(network: Network) {
+                        _isOnline.value = internetMusicService.isOnline()
+                    }
+                }
+            )
+        }
         watchDevices()
         viewModelScope.launch {
             combine(statsDao.observeAll(), _currentTrack) { stats, t -> t to (stats.find { it.trackId == t?.id }?.isFavorite == true) }
@@ -503,8 +524,26 @@ class PlayerViewModel @Inject constructor(
     suspend fun about(query: String) = lyricsService.about(query)
 
     suspend fun fetchRelatedArtists(artistName: String): List<RelatedArtistItem> {
-        val libArtists = _rawTracks.value.map { it.artist }.toSet()
-        return metadataEnricher.fetchRelatedArtists(artistName, libArtists)
+        val all = _rawTracks.value
+        val libArtists = all.map { it.artist }.toSet()
+        val remote = if (_isOnline.value) metadataEnricher.fetchRelatedArtists(artistName, libArtists) else emptyList()
+        if (remote.isNotEmpty()) return remote
+
+        // Offline-first fallback: match local library artists sharing genre or featured credits
+        val targetTracks = all.filter { it.artist.contains(artistName, ignoreCase = true) }
+        val targetGenres = targetTracks.map { it.genre }.filter { !MetadataEnricher.isGenericGenre(it) }.map { it.lowercase() }.toSet()
+        val cleanTarget = artistName.trim().lowercase()
+        val localRelated = all
+            .filter { !it.artist.equals(artistName, true) && !it.artist.lowercase().contains(cleanTarget) }
+            .groupBy { it.artist }
+            .entries
+            .sortedByDescending { (_, list) ->
+                val sameGenre = list.count { it.genre.lowercase() in targetGenres }
+                sameGenre * 10 + list.size
+            }
+            .take(8)
+            .map { (name, _) -> RelatedArtistItem(name = name, pictureUrl = null, inLibrary = true) }
+        return localRelated
     }
 
     fun enrichTrack(track: Track, force: Boolean = false) {
@@ -561,8 +600,35 @@ class PlayerViewModel @Inject constructor(
     suspend fun fetchExternalArtistProfile(artistName: String): ExternalArtistProfile =
         internetMusicService.fetchExternalArtistProfile(artistName)
 
-    suspend fun fetchSimilarSongs(artist: String, title: String): List<OnlineTrackItem> =
-        internetMusicService.fetchSimilarSongs(artist, title)
+    suspend fun fetchSimilarSongs(artist: String, title: String): List<OnlineTrackItem> {
+        val all = _rawTracks.value
+        val targetTrack = all.firstOrNull { it.title.equals(title, true) && it.artist.equals(artist, true) }
+        val targetGenre = targetTrack?.genre?.takeIf { !MetadataEnricher.isGenericGenre(it) }
+        val localSimilar = all
+            .filterNot { it.title.equals(title, true) && it.artist.equals(artist, true) }
+            .filter { t ->
+                t.artist.equals(artist, true) ||
+                    (targetGenre != null && t.genre.equals(targetGenre, true))
+            }
+            .sortedByDescending { (if (it.artist.equals(artist, true)) 10 else 0) + it.playCount }
+            .take(6)
+            .map { t ->
+                OnlineTrackItem(
+                    id = "local_${t.id}",
+                    title = t.title,
+                    artist = t.artist,
+                    album = t.album,
+                    artworkUrl = null,
+                    durationSec = (t.durationMs / 1000L).toInt()
+                )
+            }
+
+        if (!_isOnline.value) return localSimilar
+        val onlineSimilar = internetMusicService.fetchSimilarSongs(artist, title)
+        return (localSimilar + onlineSimilar)
+            .distinctBy { "${it.artist.lowercase()}::${it.title.lowercase()}" }
+            .take(12)
+    }
 
     fun findLocalMatch(artist: String, title: String): Track? {
         val normTitle = title.lowercase().substringBefore("(").substringBefore("[").trim()
@@ -576,14 +642,19 @@ class PlayerViewModel @Inject constructor(
 
     fun translateCurrentLyrics(targetLang: String) {
         val track = _currentTrack.value ?: return
-        val srcLines = _lyricsLines.value.map { it.text }
+        val srcLines = if (_lyricsLines.value.isNotEmpty()) {
+            _lyricsLines.value.map { it.text }
+        } else {
+            _lyricsText.value?.lines()?.map { it.trim() }?.filter { it.isNotBlank() }.orEmpty()
+        }
         if (srcLines.isEmpty() || targetLang == "off") {
             _translatedLyrics.value = emptyList()
             return
         }
         viewModelScope.launch {
             _translatingLyrics.value = true
-            _translatedLyrics.value = internetMusicService.translateLyrics(track.id, srcLines, targetLang)
+            val result = internetMusicService.translateLyrics(track.id, srcLines, targetLang)
+            _translatedLyrics.value = result
             _translatingLyrics.value = false
         }
     }
@@ -913,10 +984,20 @@ class PlayerViewModel @Inject constructor(
                     )
                 }
             } else {
-                _aiMessages.value = _aiMessages.value + AiMessage(
-                    isUser = false,
-                    text = "Could not organize: ${res.exceptionOrNull()?.message}"
-                )
+                val localDrafts = geminiService.buildLocalSmartPlaylists(_rawTracks.value)
+                if (localDrafts.isNotEmpty()) {
+                    localDrafts.forEach { createPlaylist(it.name, it.trackIds, it.category, it.description) }
+                    val summary = localDrafts.joinToString("\n") { "• ${it.name} (${it.trackIds.size} tracks)" }
+                    _aiMessages.value = _aiMessages.value + AiMessage(
+                        isUser = false,
+                        text = "Gemini is temporarily busy, so I organized your library locally into ${localDrafts.size} playlists:\n$summary"
+                    )
+                } else {
+                    _aiMessages.value = _aiMessages.value + AiMessage(
+                        isUser = false,
+                        text = "Could not organize: ${res.exceptionOrNull()?.message}"
+                    )
+                }
             }
             _aiThinking.value = false
         }

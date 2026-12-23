@@ -205,41 +205,42 @@ fun AureliaRoot(viewModel: PlayerViewModel) {
                     }
                 }
 
-                if (!imeOpen) {
-                    currentTrack?.let { track ->
-                        FloatingLyricCard(
+                // Keep synced lyrics & mini player visible even while keyboard is open
+                currentTrack?.let { track ->
+                    FloatingLyricCard(
+                        track = track,
+                        viewModel = viewModel,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+                        onClick = { startWithLyrics = true; showNowPlaying = true }
+                    )
+                    var miniDragY by remember { mutableFloatStateOf(0f) }
+                    Box(
+                        modifier = Modifier
+                            .swipeSkip(viewModel)
+                            .pointerInput(Unit) {
+                                detectVerticalDragGestures(
+                                    onDragStart = { miniDragY = 0f },
+                                    onVerticalDrag = { _, d -> miniDragY += d },
+                                    onDragEnd = {
+                                        if (miniDragY < -60f) { startWithLyrics = false; showNowPlaying = true }
+                                        miniDragY = 0f
+                                    }
+                                )
+                            }
+                    ) {
+                        MiniPlayerBar(
                             track = track,
-                            viewModel = viewModel,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
-                            onClick = { startWithLyrics = true; showNowPlaying = true }
+                            isPlaying = isPlaying,
+                            progress = if (dur > 0) pos.toFloat() / dur.toFloat() else 0f,
+                            onExpand = { startWithLyrics = false; showNowPlaying = true },
+                            onToggle = { viewModel.togglePlayPause() },
+                            onNext = { viewModel.next() },
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
                         )
-                        var miniDragY by remember { mutableFloatStateOf(0f) }
-                        Box(
-                            modifier = Modifier
-                                .swipeSkip(viewModel)
-                                .pointerInput(Unit) {
-                                    detectVerticalDragGestures(
-                                        onDragStart = { miniDragY = 0f },
-                                        onVerticalDrag = { _, d -> miniDragY += d },
-                                        onDragEnd = {
-                                            if (miniDragY < -60f) { startWithLyrics = false; showNowPlaying = true }
-                                            miniDragY = 0f
-                                        }
-                                    )
-                                }
-                        ) {
-                            MiniPlayerBar(
-                                track = track,
-                                isPlaying = isPlaying,
-                                progress = if (dur > 0) pos.toFloat() / dur.toFloat() else 0f,
-                                onExpand = { startWithLyrics = false; showNowPlaying = true },
-                                onToggle = { viewModel.togglePlayPause() },
-                                onNext = { viewModel.next() },
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
-                            )
-                        }
                     }
+                }
 
+                if (!imeOpen) {
                     FloatingGlassNav(
                         activeTab = activeTab,
                         onSelect = { activeTab = it },

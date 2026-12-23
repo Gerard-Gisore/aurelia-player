@@ -4,6 +4,7 @@ import android.content.res.Configuration
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -81,6 +82,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -198,7 +200,7 @@ fun AureliaNowPlaying(
                         when {
                             showLyrics && verticalDrag > 150f -> showLyrics = false
                             !showLyrics && verticalDrag > 130f -> onClose()
-                            !showLyrics && verticalDrag < -130f -> showLyrics = true
+                            !showLyrics && verticalDrag < -130f -> onOpenQueue()
                         }
                         verticalDrag = 0f
                     },
@@ -893,7 +895,7 @@ private fun SyncedLyricsPanel(
                                     Spacer(Modifier.height(2.dp))
                                     Text(
                                         text = trans,
-                                        color = if (isActive) accent else accent.copy(alpha = 0.6f),
+                                        color = if (isActive) Color(0xFF9BE7FF) else Color(0xC2CBE4FF),
                                         fontSize = if (isActive) (fSize * 0.68f).sp else (fSize * 0.58f).sp,
                                         fontWeight = FontWeight.Medium
                                     )
@@ -1033,59 +1035,110 @@ private fun ManualLyricsSearchDialog(
     }
 }
 
-/** Redesigned Up Next Queue screen with swipe-to-remove, drag handle reorder, and quick actions. */
+/** Transparent optical Liquid Glass Up Next Queue with smooth swipe-down dismiss, swipe-to-remove & drag reorder. */
 @Composable
 fun AureliaQueue(viewModel: PlayerViewModel, onClose: () -> Unit) {
     val queue by viewModel.queue.collectAsState()
     val current by viewModel.currentTrack.collectAsState()
     val accent = LocalAdaptiveAccent.current
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    val smoothOffsetY by animateFloatAsState(
+        targetValue = dragOffsetY,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "queueSwipeY"
+    )
 
-    Column(
-        Modifier
+    Box(
+        modifier = Modifier
             .fillMaxSize()
-            .background(AureliaPalette.backgroundBase)
-            .systemBarsPadding()
+            .background(Color(0x99040A16))
+            .offset { IntOffset(0, smoothOffsetY.roundToInt().coerceAtLeast(0)) }
     ) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column {
-                Text("Up Next", color = AureliaPalette.inkPrimary, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold)
-                Text("${queue.size} tracks in queue", color = AureliaPalette.inkTertiary, fontSize = 12.sp)
-            }
-            LiquidGlassButton(onClick = onClose, size = 40.dp) {
-                Icon(Icons.Rounded.Close, "Close", tint = AureliaPalette.inkPrimary, modifier = Modifier.size(20.dp))
-            }
+        // Blurred album art atmospheric tint behind transparent glass
+        current?.let { track ->
+            AsyncImage(
+                model = EmbeddedArtRequest(track.uri),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .blur(42.dp)
+                    .alpha(0.32f)
+            )
         }
-
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        LiquidGlassPanel(
+            modifier = Modifier
+                .fillMaxSize()
+                .systemBarsPadding()
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            cornerRadius = 30.dp,
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+            tier = GlassTier.PROMINENT
         ) {
-            LiquidGlassCapsule(selected = false, onClick = {
-                viewModel.createPlaylist("Saved Queue", queue.map { it.id }, "user", "Saved from Up Next")
-            }) {
-                Text("Save Playlist", color = AureliaPalette.inkPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            // Centered swipe-down grab handle to dismiss Queue smoothly
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .pointerInput(Unit) {
+                        detectVerticalDragGestures(
+                            onDragStart = { dragOffsetY = 0f },
+                            onVerticalDrag = { _, d -> dragOffsetY = (dragOffsetY + d).coerceAtLeast(0f) },
+                            onDragEnd = {
+                                if (dragOffsetY > 140f) onClose()
+                                dragOffsetY = 0f
+                            },
+                            onDragCancel = { dragOffsetY = 0f }
+                        )
+                    }
+                    .clickable(onClick = onClose)
+                    .padding(vertical = 8.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(46.dp)
+                        .height(4.5.dp)
+                        .clip(CircleShape)
+                        .background(AureliaPalette.inkPrimary.copy(alpha = 0.42f))
+                )
             }
-            LiquidGlassCapsule(selected = false, onClick = { viewModel.clearUpcoming() }) {
-                Text("Clear Upcoming", color = AureliaPalette.inkSecondary, fontSize = 12.sp)
+
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column {
+                    Text("Up Next", color = AureliaPalette.inkPrimary, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("${queue.size} tracks • Swipe down to close", color = AureliaPalette.inkSecondary, fontSize = 12.sp)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LiquidGlassCapsule(selected = false, onClick = {
+                        viewModel.createPlaylist("Saved Queue", queue.map { it.id }, "user", "Saved from Up Next")
+                    }) {
+                        Text("Save", color = AureliaPalette.inkPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    LiquidGlassCapsule(selected = false, onClick = { viewModel.clearUpcoming() }) {
+                        Text("Clear", color = AureliaPalette.inkSecondary, fontSize = 12.sp)
+                    }
+                }
             }
-        }
 
-        Text(
-            "Swipe row to remove • Drag handle to reorder",
-            Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
-            color = AureliaPalette.inkTertiary,
-            fontSize = 11.sp
-        )
+            LiquidGlassDivider()
+            Spacer(Modifier.height(6.dp))
 
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
+            Text(
+                "Swipe row to remove • Drag handle to reorder",
+                Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                color = AureliaPalette.inkTertiary,
+                fontSize = 11.sp
+            )
+
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
             items(queue.size, key = { i -> "q_${i}_${queue[i].id}" }) { i ->
                 val t = queue.getOrNull(i) ?: return@items
                 val isCurrent = t.id == current?.id
@@ -1145,6 +1198,7 @@ fun AureliaQueue(viewModel: PlayerViewModel, onClose: () -> Unit) {
             }
         }
     }
+}
 }
 
 /** Slim glass seek track with glowing active line & tactile knob. */

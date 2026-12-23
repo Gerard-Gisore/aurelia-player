@@ -94,7 +94,7 @@ class GeminiService @Inject constructor() {
             }
         }
 
-        candidates.addAll(listOf("gemini-2.5-flash", "gemini-flash-latest", "gemini-flash-lite-latest"))
+        candidates.addAll(listOf("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash", "gemini-flash-lite-latest", "gemini-flash-latest"))
         return candidates.distinct()
     }
 
@@ -155,6 +155,10 @@ class GeminiService @Inject constructor() {
                         } else {
                             val errMsg = runCatching { JSONObject(body).optJSONObject("error")?.optString("message") }.getOrNull()
                             lastErr = "HTTP ${resp.code} ($model): ${errMsg?.take(120) ?: "error"}"
+                            // Retry once briefly on transient overload (503 / 429)
+                            if (resp.code == 503 || resp.code == 429) {
+                                Thread.sleep(850)
+                            }
                             // If search tool caused 400/404, try next iteration without search
                             if (enableSearch && (resp.code == 400 || resp.code == 403)) return@use
                         }
@@ -165,6 +169,43 @@ class GeminiService @Inject constructor() {
             }
         }
         return Result.failure(Exception(lastErr))
+    }
+
+
+    /** Local smart fallback organizer used automatically if Gemini returns HTTP 503 or is unreachable. */
+    fun buildLocalSmartPlaylists(tracks: List<Track>): List<SmartPlaylistDraft> {
+        if (tracks.isEmpty()) return emptyList()
+        val out = mutableListOf<SmartPlaylistDraft>()
+        val byGenre = tracks
+            .filter { it.genre.isNotBlank() && !it.genre.equals("Music", true) && !it.genre.equals("Unknown", true) }
+            .groupBy { it.genre.trim() }
+            .entries
+            .sortedByDescending { it.value.size }
+            .take(2)
+
+        byGenre.forEach { (g, list) ->
+            val ids = list.take(25).map { it.id }
+            if (ids.isNotEmpty()) {
+                out.add(SmartPlaylistDraft("$g Essentials", "Curated locally from your $g library.", "ai", ids))
+            }
+        }
+
+        val favorites = tracks.filter { it.isFavorite || it.playCount >= 2 }.sortedByDescending { it.playCount }.take(25).map { it.id }
+        if (favorites.isNotEmpty()) {
+            out.add(SmartPlaylistDraft("Heavy Rotation", "Your most-played and favorite tracks.", "ai", favorites))
+        }
+
+        val moodName = when (currentTimeMood()) {
+            "morning" -> "Morning Boost"
+            "afternoon" -> "Afternoon Flow"
+            "evening" -> "Evening Chill"
+            else -> "Late Night Drift"
+        }
+        val recent = tracks.sortedByDescending { it.dateAdded }.take(20).map { it.id }
+        if (recent.isNotEmpty()) {
+            out.add(SmartPlaylistDraft(moodName, "Fresh additions ready for your ${currentTimeMood()}.", "ai", recent))
+        }
+        return out
     }
 
     suspend fun ask(
@@ -181,7 +222,7 @@ class GeminiService @Inject constructor() {
         val wantsPlaylist = qLow.contains("playlist") || qLow.contains("create") || qLow.contains("build a") ||
             qLow.contains("make me a mix") || qLow.contains("make a mix")
 
-        val catalog = tracks.take(100).joinToString("\n") {
+        val catalog = tracks.take(180).joinToString("\n") {
             "${it.id}|${it.title}|${it.artist}|${it.genre}"
         }
 
@@ -200,7 +241,7 @@ class GeminiService @Inject constructor() {
 
         val userPrompt = """
             Now playing: ${currentTrack?.let { "\"${it.title}\" by ${it.artist} (${it.album}, ${it.genre})" } ?: "None"}
-            User's local library (${tracks.size} tracks, compact id|title|artist|genre, showing up to 100):
+            User's local library (${tracks.size} tracks, compact id|title|artist|genre, showing up to 180):
             $catalog
 
             User request: $question
@@ -215,6 +256,17 @@ class GeminiService @Inject constructor() {
             useWebSearch = wantsFreshHits
         )
         if (res.isFailure) {
+            if (wantsPlaylist && tracks.isNotEmpty()) {
+                val localDraft = buildLocalSmartPlaylists(tracks).firstOrNull()
+                if (localDraft != null) {
+                    return@withContext AiReply(
+                        text = "Gemini is temporarily busy, so I built "${localDraft.name}" directly from your local library.",
+                        recommendedIds = localDraft.trackIds,
+                        suggestedPlaylistName = localDraft.name,
+                        autoCreatePlaylist = localDraft
+                    )
+                }
+            }
             return@withContext AiReply("Gemini error: ${res.exceptionOrNull()?.message}")
         }
         val raw = res.getOrThrow()
@@ -280,7 +332,7 @@ class GeminiService @Inject constructor() {
     ): Result<List<SmartPlaylistDraft>> = withContext(Dispatchers.IO) {
         if (tracks.isEmpty()) return@withContext Result.failure(Exception("Your library is empty."))
         // Compact catalog capped at 80 tracks to avoid mobile network timeouts
-        val catalog = tracks.take(80).joinToString("\n") {
+        val catalog = tracks.take(160).joinToString("\n") {
             "${it.id}|${it.title}|${it.artist}|${it.genre}"
         }
         val systemPrompt = """

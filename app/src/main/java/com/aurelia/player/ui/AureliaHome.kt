@@ -35,6 +35,13 @@ import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.material.icons.rounded.WifiOff
+import androidx.compose.ui.draw.alpha
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -94,6 +101,7 @@ fun HomeScreen(
     val chartTracks by viewModel.chartTracks.collectAsState()
     val chartPlaylists by viewModel.chartPlaylists.collectAsState()
     val internetLoading by viewModel.internetLoading.collectAsState()
+    val isOnline by viewModel.isOnline.collectAsState()
     var openedOnlinePlaylist by remember { mutableStateOf<OnlinePlaylistItem?>(null) }
 
     val hidden = AureliaUiPrefs.hiddenHomeSections
@@ -389,12 +397,52 @@ fun HomeScreen(
             item {
                 LiquidGlassSectionHeader(
                     title = "Internet",
-                    actionLabel = if (internetLoading) "Updating…" else "Refresh",
-                    onAction = { viewModel.refreshInternetSection(force = true) }
+                    actionLabel = if (!isOnline) "Offline" else if (internetLoading) "Updating…" else "Refresh",
+                    onAction = { if (isOnline) viewModel.refreshInternetSection(force = true) }
                 )
                 Spacer(Modifier.height(10.dp))
 
-                if (trendingSongs.isEmpty() && chartTracks.isEmpty() && chartPlaylists.isEmpty()) {
+                if (!isOnline) {
+                    val pulse by rememberInfiniteTransition(label = "offlinePulse").animateFloat(
+                        initialValue = 0.45f,
+                        targetValue = 1.0f,
+                        animationSpec = infiniteRepeatable(tween(1500), RepeatMode.Reverse),
+                        label = "offlineAlpha"
+                    )
+                    LiquidGlassPanel(
+                        modifier = Modifier.fillMaxWidth(),
+                        cornerRadius = 24.dp,
+                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 18.dp),
+                        tier = GlassTier.FLOATING
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.WifiOff,
+                                contentDescription = "Offline",
+                                tint = accent,
+                                modifier = Modifier.size(28.dp).alpha(pulse)
+                            )
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    "You're Offline",
+                                    color = AureliaPalette.inkPrimary,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    "Connect to the internet to explore live trending hits, global charts & music videos.",
+                                    color = AureliaPalette.inkSecondary,
+                                    fontSize = 12.5.sp,
+                                    lineHeight = 17.sp
+                                )
+                            }
+                        }
+                    }
+                } else if (trendingSongs.isEmpty() && chartTracks.isEmpty() && chartPlaylists.isEmpty()) {
                     LiquidGlassPanel(
                         modifier = Modifier.fillMaxWidth().clickable { viewModel.refreshInternetSection(force = true) },
                         cornerRadius = 20.dp,

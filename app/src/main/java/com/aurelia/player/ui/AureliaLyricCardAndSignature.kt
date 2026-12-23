@@ -1,5 +1,9 @@
 package com.aurelia.player.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -55,8 +59,8 @@ fun FloatingLyricCard(
         modifier = modifier
             .fillMaxWidth()
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
-        cornerRadius = 50.dp,
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp),
+        cornerRadius = 24.dp,
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
         tier = GlassTier.FLOATING
     ) {
         Row(
@@ -64,16 +68,23 @@ fun FloatingLyricCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Icon(Icons.Rounded.Lyrics, null, tint = accent, modifier = Modifier.size(13.dp))
-            Text(
-                text = line,
-                color = AureliaPalette.inkPrimary,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+            Icon(Icons.Rounded.Lyrics, null, tint = accent, modifier = Modifier.size(14.dp))
+            AnimatedContent(
+                targetState = line,
+                transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
+                label = "floatingLyricText",
                 modifier = Modifier.weight(1f)
-            )
+            ) { currentLine ->
+                Text(
+                    text = currentLine,
+                    color = AureliaPalette.inkPrimary,
+                    fontSize = 12.5.sp,
+                    lineHeight = 16.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 3,
+                    overflow = TextOverflow.Clip
+                )
+            }
         }
     }
 }

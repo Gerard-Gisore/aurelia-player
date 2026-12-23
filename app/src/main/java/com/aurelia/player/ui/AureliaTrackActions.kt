@@ -45,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
@@ -165,15 +166,24 @@ fun TrackMenu(viewModel: PlayerViewModel) {
     ModalBottomSheet(
         onDismissRequest = { menuTrack = null },
         sheetState = sheetState,
-        containerColor = AureliaPalette.elevatedSheet,
-        scrimColor = AureliaPalette.sheetScrim,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        containerColor = Color.Transparent,
+        scrimColor = Color(0x88040914),
+        dragHandle = null,
+        shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)
     ) {
+        LiquidGlassPanel(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp)
+                .padding(bottom = 14.dp),
+            cornerRadius = 30.dp,
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+            tier = GlassTier.PROMINENT
+        ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp)
-                .padding(bottom = 26.dp)
+                .padding(bottom = 12.dp)
                 .verticalScroll(rememberScrollState())
         ) {
             // Track preview header
@@ -236,6 +246,7 @@ fun TrackMenu(viewModel: PlayerViewModel) {
                     done { viewModel.addToPlaylist(pl, track) }
                 }
             }
+        }
         }
     }
 }

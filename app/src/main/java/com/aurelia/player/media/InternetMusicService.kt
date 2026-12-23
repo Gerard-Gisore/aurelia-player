@@ -2,7 +2,10 @@ package com.aurelia.player.media
 
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
+import java.io.File
 import android.widget.Toast
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -53,8 +56,43 @@ class InternetMusicService @Inject constructor(
     private val artistPrefs by lazy { context.getSharedPreferences("aurelia_ext_artist_v1", Context.MODE_PRIVATE) }
     private val similarPrefs by lazy { context.getSharedPreferences("aurelia_similar_v1", Context.MODE_PRIVATE) }
 
+    private val cacheTtlMs = 20L * 60L * 1000L // 20 min auto-refresh TTL
+
+    fun isOnline(): Boolean = runCatching {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return@runCatching false
+        val nw = cm.activeNetwork ?: return@runCatching false
+        val caps = cm.getNetworkCapabilities(nw) ?: return@runCatching false
+        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }.getOrDefault(false)
+
+    private fun isCacheFresh(tsKey: String): Boolean {
+        val last = internetPrefs.getLong(tsKey, 0L)
+        return last > 0L && (System.currentTimeMillis() - last) < cacheTtlMs
+    }
+
+    /** Downloads and persists an image locally for reliable offline reuse. */
+    suspend fun cacheImageLocally(url: String?, fileKey: String): String? = withContext(Dispatchers.IO) {
+        if (url.isNullOrBlank()) return@withContext null
+        val dir = File(context.filesDir, "aurelia_art_cache").apply { mkdirs() }
+        val safeKey = fileKey.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(80)
+        val outFile = File(dir, "$safeKey.jpg")
+        if (outFile.exists() && outFile.length() > 1024L) return@withContext outFile.absolutePath
+        if (!isOnline()) return@withContext null
+        runCatching {
+            val req = Request.Builder().url(url).header("User-Agent", "AureliaPlayer/3.6 (Android)").build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@runCatching null
+                val bytes = resp.body?.bytes() ?: return@runCatching null
+                if (bytes.size > 1024) {
+                    outFile.writeBytes(bytes)
+                    outFile.absolutePath
+                } else null
+            }
+        }.getOrNull()
+    }
+
     suspend fun fetchTrendingSongs(forceRefresh: Boolean = false): List<OnlineTrackItem> = withContext(Dispatchers.IO) {
-        if (!forceRefresh) {
+        if (!forceRefresh && (!isOnline() || isCacheFresh("trending_ts"))) {
             internetPrefs.getString("trending_songs", null)?.let { cached ->
                 val list = decodeTracks(cached)
                 if (list.isNotEmpty()) return@withContext list
@@ -84,13 +122,13 @@ class InternetMusicService @Inject constructor(
 
         val result = if (fetched.isNotEmpty()) fetched else fetchChartTracks(forceRefresh = true)
         if (result.isNotEmpty()) {
-            internetPrefs.edit().putString("trending_songs", encodeTracks(result)).apply()
+            internetPrefs.edit().putString("trending_songs", encodeTracks(result)).putLong("trending_ts", System.currentTimeMillis()).apply()
         }
         result.ifEmpty { decodeTracks(internetPrefs.getString("trending_songs", "[]").orEmpty()) }
     }
 
     suspend fun fetchChartTracks(forceRefresh: Boolean = false): List<OnlineTrackItem> = withContext(Dispatchers.IO) {
-        if (!forceRefresh) {
+        if (!forceRefresh && (!isOnline() || isCacheFresh("charts_ts"))) {
             internetPrefs.getString("chart_tracks", null)?.let { cached ->
                 val list = decodeTracks(cached)
                 if (list.isNotEmpty()) return@withContext list
@@ -109,13 +147,13 @@ class InternetMusicService @Inject constructor(
         }.getOrDefault(emptyList())
 
         if (fetched.isNotEmpty()) {
-            internetPrefs.edit().putString("chart_tracks", encodeTracks(fetched)).apply()
+            internetPrefs.edit().putString("chart_tracks", encodeTracks(fetched)).putLong("charts_ts", System.currentTimeMillis()).apply()
         }
         fetched.ifEmpty { decodeTracks(internetPrefs.getString("chart_tracks", "[]").orEmpty()) }
     }
 
     suspend fun fetchChartPlaylists(forceRefresh: Boolean = false): List<OnlinePlaylistItem> = withContext(Dispatchers.IO) {
-        if (!forceRefresh) {
+        if (!forceRefresh && (!isOnline() || isCacheFresh("playlists_ts"))) {
             internetPrefs.getString("chart_playlists", null)?.let { cached ->
                 val list = decodePlaylists(cached)
                 if (list.isNotEmpty()) return@withContext list
@@ -144,7 +182,7 @@ class InternetMusicService @Inject constructor(
         }.getOrDefault(emptyList())
 
         if (fetched.isNotEmpty()) {
-            internetPrefs.edit().putString("chart_playlists", encodePlaylists(fetched)).apply()
+            internetPrefs.edit().putString("chart_playlists", encodePlaylists(fetched)).putLong("playlists_ts", System.currentTimeMillis()).apply()
         }
         fetched.ifEmpty { decodePlaylists(internetPrefs.getString("chart_playlists", "[]").orEmpty()) }
     }
@@ -287,28 +325,64 @@ class InternetMusicService @Inject constructor(
                 return@withContext List(arr.length()) { arr.optString(it) }
             }
         }
-        val joined = lines.joinToString("\n")
-        val q = URLEncoder.encode(joined, "UTF-8")
-        val url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=$targetLang&dt=t&q=$q"
-        val translated = runCatching {
-            val req = Request.Builder().url(url).header("User-Agent", "Mozilla/5.0").build()
-            client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@runCatching emptyList()
-                val root = JSONArray(resp.body?.string().orEmpty())
-                val chunks = root.optJSONArray(0) ?: return@runCatching emptyList()
-                val sb = StringBuilder()
-                for (i in 0 until chunks.length()) {
-                    sb.append(chunks.optJSONArray(i)?.optString(0).orEmpty())
-                }
-                sb.toString().split("\n")
-            }
-        }.getOrDefault(emptyList())
+        if (!isOnline()) return@withContext emptyList()
 
-        if (translated.size == lines.size) {
-            val arr = JSONArray().apply { translated.forEach { put(it) } }
+        val out = MutableList(lines.size) { "" }
+        val chunkSize = 18
+        var start = 0
+        while (start < lines.size) {
+            val end = minOf(start + chunkSize, lines.size)
+            val slice = lines.subList(start, end)
+            val marker = " ||| "
+            val joined = slice.joinToString(marker) { it.ifBlank { " " } }
+            val q = URLEncoder.encode(joined, "UTF-8")
+            val url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=$targetLang&dt=t&q=$q"
+            val parts = runCatching {
+                val req = Request.Builder().url(url).header("User-Agent", "Mozilla/5.0 (Android)").build()
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@runCatching emptyList()
+                    val root = JSONArray(resp.body?.string().orEmpty())
+                    val chunks = root.optJSONArray(0) ?: return@runCatching emptyList()
+                    val sb = StringBuilder()
+                    for (i in 0 until chunks.length()) {
+                        sb.append(chunks.optJSONArray(i)?.optString(0).orEmpty())
+                    }
+                    sb.toString().split(Regex("\\s*\\|\\|\\|\\s*")).map { it.trim() }
+                }
+            }.getOrDefault(emptyList())
+
+            if (parts.size == slice.size) {
+                for (i in slice.indices) out[start + i] = parts[i]
+            } else {
+                // Fallback newline batch if delimiter was modified
+                val nlJoined = slice.joinToString("\n") { it.ifBlank { " " } }
+                val nlQ = URLEncoder.encode(nlJoined, "UTF-8")
+                val nlUrl = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=$targetLang&dt=t&q=$nlQ"
+                val nlParts = runCatching {
+                    val req = Request.Builder().url(nlUrl).header("User-Agent", "Mozilla/5.0 (Android)").build()
+                    client.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) return@runCatching emptyList()
+                        val root = JSONArray(resp.body?.string().orEmpty())
+                        val chunks = root.optJSONArray(0) ?: return@runCatching emptyList()
+                        val sb = StringBuilder()
+                        for (i in 0 until chunks.length()) {
+                            sb.append(chunks.optJSONArray(i)?.optString(0).orEmpty())
+                        }
+                        sb.toString().split("\n").map { it.trim() }
+                    }
+                }.getOrDefault(emptyList())
+                for (i in slice.indices) {
+                    out[start + i] = nlParts.getOrNull(i) ?: parts.getOrNull(i) ?: ""
+                }
+            }
+            start = end
+        }
+
+        if (out.any { it.isNotBlank() }) {
+            val arr = JSONArray().apply { out.forEach { put(it) } }
             translatePrefs.edit().putString(key, arr.toString()).apply()
         }
-        translated
+        out
     }
 
     private fun parseDeezerTracks(arr: JSONArray): List<OnlineTrackItem> =
@@ -387,11 +461,11 @@ class InternetMusicService @Inject constructor(
     }.getOrDefault(emptyList())
 
     companion object {
-        /** Redirects a missing song to Seal / YTDLnis / Termux yt-dlp / Share sheet with artist + title pre-filled. */
+        /** Redirects a missing song to YouTube Music inside YTDLnis / Seal / NewPipe / Termux for original studio audio. */
         fun openInYtDlp(context: Context, artist: String, title: String) {
             val query = "$artist - $title".trim().removePrefix("- ").trim()
-            val encoded = URLEncoder.encode("$query official audio", "UTF-8")
-            val ytUrl = "https://www.youtube.com/results?search_query=$encoded"
+            val encoded = URLEncoder.encode(query, "UTF-8")
+            val ytUrl = "https://music.youtube.com/search?q=$encoded"
             val pm = context.packageManager
             val preferredPkgs = listOf(
                 "com.deniscerri.ytdl",      // YTDLnis

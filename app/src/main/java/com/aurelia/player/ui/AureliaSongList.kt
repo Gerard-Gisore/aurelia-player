@@ -811,7 +811,15 @@ fun ArtistDetailScreen(
                                 Spacer(Modifier.height(8.dp))
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     genres.forEach { g ->
-                                        LiquidGlassCapsule(selected = true, onClick = {}, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 3.dp)) {
+                                        LiquidGlassCapsule(
+                                            selected = true,
+                                            onClick = {
+                                                val gTracks = allTracks.filter { it.genre.equals(g, ignoreCase = true) }
+                                                onClose()
+                                                openedList = g to gTracks
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 3.dp)
+                                        ) {
                                             Text(g, color = AureliaPalette.inkPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                                         }
                                     }

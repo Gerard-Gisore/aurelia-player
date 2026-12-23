@@ -8,6 +8,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
+import java.io.File
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
@@ -21,13 +22,15 @@ data class EnrichedTrackMeta(
     val artworkUrl: String? = null,
     val artistName: String? = null,
     val albumName: String? = null,
+    val localArtPath: String? = null,
     val source: String = "iTunes"
 )
 
 data class RelatedArtistItem(
     val name: String,
     val pictureUrl: String? = null,
-    val inLibrary: Boolean = false
+    val inLibrary: Boolean = false,
+    val localPicPath: String? = null
 )
 
 @Singleton
@@ -62,6 +65,26 @@ class MetadataEnricher @Inject constructor(
                 .trim()
     }
 
+
+    private fun downloadArtFile(url: String?, fileKey: String): String? {
+        if (url.isNullOrBlank()) return null
+        val dir = File(context.filesDir, "aurelia_art_cache").apply { mkdirs() }
+        val safe = fileKey.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(80)
+        val file = File(dir, "$safe.jpg")
+        if (file.exists() && file.length() > 1024L) return file.absolutePath
+        return runCatching {
+            val req = Request.Builder().url(url).header("User-Agent", "AureliaPlayer/3.6 (Android)").build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@runCatching null
+                val bytes = resp.body?.bytes() ?: return@runCatching null
+                if (bytes.size > 1024) {
+                    file.writeBytes(bytes)
+                    file.absolutePath
+                } else null
+            }
+        }.getOrNull()
+    }
+
     fun getCachedMeta(trackId: Long): EnrichedTrackMeta? {
         val raw = metaPrefs.getString("t_$trackId", null) ?: return null
         return runCatching {
@@ -74,6 +97,7 @@ class MetadataEnricher @Inject constructor(
                 artworkUrl = o.optString("art").ifBlank { null },
                 artistName = o.optString("artist").ifBlank { null },
                 albumName = o.optString("album").ifBlank { null },
+                localArtPath = o.optString("localArt").takeIf { it.isNotBlank() && File(it).exists() },
                 source = o.optString("source", "iTunes")
             )
         }.getOrNull()
@@ -159,18 +183,22 @@ class MetadataEnricher @Inject constructor(
             }
         }.getOrNull()
 
+        var savedResult = result
         if (result != null) {
+            val localPath = downloadArtFile(result.artworkUrl, "track_${track.id}")
+            savedResult = result.copy(localArtPath = localPath)
             val json = JSONObject()
                 .put("genre", result.genre.orEmpty())
                 .put("year", result.releaseYear)
                 .put("date", result.releaseDate.orEmpty())
                 .put("art", result.artworkUrl.orEmpty())
+                .put("localArt", localPath.orEmpty())
                 .put("artist", result.artistName.orEmpty())
                 .put("album", result.albumName.orEmpty())
                 .put("source", result.source)
             metaPrefs.edit().putString("t_${track.id}", json.toString()).apply()
         }
-        result
+        savedResult
     }
 
     /**
@@ -189,10 +217,12 @@ class MetadataEnricher @Inject constructor(
                     return@withContext List(arr.length()) { i ->
                         val o = arr.getJSONObject(i)
                         val name = o.optString("name")
+                        val lp = o.optString("localPic").takeIf { it.isNotBlank() && File(it).exists() }
                         RelatedArtistItem(
                             name = name,
                             pictureUrl = o.optString("pic").ifBlank { null },
-                            inLibrary = normalize(name) in libLow
+                            inLibrary = normalize(name) in libLow,
+                            localPicPath = lp
                         )
                     }
                 }
@@ -235,8 +265,9 @@ class MetadataEnricher @Inject constructor(
                         val nm = o.optString("name").trim()
                         val pic = o.optString("picture_medium").ifBlank { null }
                         if (nm.isNotBlank() && normalize(nm) != targetNorm) {
-                            out.add(RelatedArtistItem(nm, pic, normalize(nm) in libLow))
-                            cacheArr.put(JSONObject().put("name", nm).put("pic", pic.orEmpty()))
+                            val localPic = downloadArtFile(pic, "artist_${normalize(nm)}")
+                            out.add(RelatedArtistItem(nm, pic, normalize(nm) in libLow, localPic))
+                            cacheArr.put(JSONObject().put("name", nm).put("pic", pic.orEmpty()).put("localPic", localPic.orEmpty()))
                         }
                     }
                     if (cacheArr.length() > 0) {

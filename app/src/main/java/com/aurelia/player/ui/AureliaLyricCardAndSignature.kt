@@ -26,27 +26,25 @@ fun FloatingLyricCard(track: Track, viewModel: PlayerViewModel, modifier: Modifi
     val line = lines.lastOrNull { pos >= it.timeMs }?.text
     val shape = RoundedCornerShape(22.dp)
 
-    Column(
+    val device by viewModel.device.collectAsState()
+    fun open(name: String, q: String) { title = name; info = "Loading..."; scope.launch { info = viewModel.about(q) } }
+    val small = PaddingValues(horizontal = 8.dp)
+
+    // One slim row so the card covers as little of the screen as possible
+    Row(
         modifier.fillMaxWidth().clip(shape)
             .background(Brush.verticalGradient(listOf(shade(0x553A6EA8), shade(0xCC0A1630))))
             .border(1.dp, Brush.linearGradient(listOf(Color(0x99FFFFFF), Color(0x11FFFFFF), Color(0x55FFFFFF))), shape)
-            .padding(horizontal = 14.dp, vertical = 6.dp)
+            .padding(start = 14.dp, end = 4.dp),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
     ) {
-        if (line != null) Text(line, color = Ink, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        val device by viewModel.device.collectAsState()
-        device?.let {
-            val pulse by rememberInfiniteTransition(label = "dev").animateFloat(0.35f, 1f,
-                infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "pulse")
-            Text("🎧 $it", color = Ink.copy(alpha = pulse), fontSize = 12.sp)
+        Text(line ?: device?.let { "🎧 $it" } ?: "♪", Modifier.weight(1f).padding(vertical = 8.dp), color = Ink,
+            fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        TextButton(onClick = { open(track.artist, track.artist + " musician") }, contentPadding = small) {
+            Text("Artist", color = Ink.copy(0.8f), fontSize = 12.sp)
         }
-        Row {
-            fun open(name: String, q: String) { title = name; info = "Loading..."; scope.launch { info = viewModel.about(q) } }
-            TextButton(onClick = { open(track.artist, track.artist + " musician") }, modifier = Modifier.weight(1f)) {
-                Text("Artist", color = Ink)
-            }
-            TextButton(onClick = { open(track.album, track.album + " " + track.artist + " album") }, modifier = Modifier.weight(1f)) {
-                Text("Album", color = Ink)
-            }
+        TextButton(onClick = { open(track.album, track.album + " " + track.artist + " album") }, contentPadding = small) {
+            Text("Album", color = Ink.copy(0.8f), fontSize = 12.sp)
         }
     }
     info?.let { text ->

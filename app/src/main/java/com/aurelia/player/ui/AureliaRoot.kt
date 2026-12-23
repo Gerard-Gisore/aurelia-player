@@ -491,7 +491,7 @@ private fun LibraryScreen(
                             val plTracks = tracks.filter { it.id in ids }
                             LiquidGlassPanel(
                                 modifier = Modifier.fillMaxWidth().clickable {
-                                    if (plTracks.isNotEmpty()) { viewModel.playTrack(plTracks.first(), plTracks); onOpenPlayer() }
+                                    openedList = pl.name to plTracks
                                 },
                                 cornerRadius = 18.dp,
                                 contentPadding = PaddingValues(12.dp)
@@ -988,7 +988,7 @@ private fun SettingsScreen(viewModel: PlayerViewModel) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     GlassProfile.entries.forEach { p ->
                         LiquidGlassCapsule(selected = profile == p, onClick = { viewModel.setGlassProfile(p) }) {
-                            Text(p.label, color = Ink, fontSize = 11.sp)
+                            Text(p.label.replace("Performance", "Saver"), color = Ink, fontSize = 11.sp, maxLines = 1)
                         }
                     }
                 }

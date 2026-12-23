@@ -237,7 +237,10 @@ class PlayerViewModel @Inject constructor(
                                 lastSyncedLyric = active
                                 WidgetState.lyricLine = active
                                 val at = lines.indexOfLast { pos >= it.timeMs }
-                                WidgetState.lyricBlock = (at - 2..at + 3).mapNotNull { lines.getOrNull(it)?.let { l -> if (it == at) "▶ " + l.text else l.text } }.joinToString("\n")
+                                WidgetState.upNext = controller?.let { c ->
+                                    if (c.hasNextMediaItem()) c.getMediaItemAt(c.nextMediaItemIndex).mediaMetadata.title?.toString() else null
+                                }
+                                WidgetState.lyricBlock = (at - 1..at + 2).mapNotNull { lines.getOrNull(it)?.let { l -> if (it == at) "▶ " + l.text else l.text } }.joinToString("\n")
                                 AureliaWidgetProvider.updateAll(app)
                                 pushLyricToNotification(mc, active)
                             }

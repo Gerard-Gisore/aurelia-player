@@ -12,6 +12,7 @@ import androidx.compose.ui.unit.dp
 import com.aurelia.player.data.Track
 
 var menuTrack by mutableStateOf<Track?>(null)
+var openedList by mutableStateOf<Pair<String, List<Track>>?>(null)
 
 /** Swipe left for the next song, right for the previous one. */
 fun Modifier.swipeSkip(viewModel: PlayerViewModel): Modifier = pointerInput(Unit) {
@@ -24,6 +25,23 @@ fun Modifier.swipeSkip(viewModel: PlayerViewModel): Modifier = pointerInput(Unit
 
 @Composable
 fun TrackMenu(viewModel: PlayerViewModel) {
+    openedList?.let { (name, list) ->
+        AlertDialog(
+            onDismissRequest = { openedList = null },
+            title = { Text("$name (${list.size})") },
+            confirmButton = { TextButton(onClick = { list.firstOrNull()?.let { viewModel.playTrack(it, list) }; openedList = null }) { Text("Play all") } },
+            dismissButton = { TextButton(onClick = { openedList = null }) { Text("Close") } },
+            text = {
+                androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                    items(list.size) { i ->
+                        TextButton(onClick = { viewModel.playTrack(list[i], list); openedList = null }) {
+                            Text("${list[i].title} • ${list[i].artist}", Modifier.fillMaxWidth(), maxLines = 1)
+                        }
+                    }
+                }
+            }
+        )
+    }
     val track = menuTrack ?: return
     val playlists by viewModel.playlists.collectAsState()
     fun done(action: () -> Unit) { action(); menuTrack = null }

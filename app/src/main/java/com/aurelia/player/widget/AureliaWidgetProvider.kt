@@ -24,6 +24,7 @@ object WidgetState {
     var repeat: Int = 0
     var device: String? = null
     var lyricBlock: String = ""
+    var upNext: String? = null
     var trackUri: String? = null
     var lastArtUri: String? = null
     var cachedArt: Bitmap? = null
@@ -110,7 +111,8 @@ class AureliaWidgetProvider : AppWidgetProvider() {
             views.setOnClickPendingIntent(R.id.widget_next, pendingBroadcast(context, ACTION_NEXT, 3))
 
             val large = manager.getAppWidgetOptions(widgetId).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT) >= 220
-            if (large && WidgetState.lyricBlock.isNotBlank()) views.setTextViewText(R.id.widget_lyric, WidgetState.lyricBlock)
+            if (large && WidgetState.lyricBlock.isNotBlank()) views.setTextViewText(R.id.widget_lyric,
+                WidgetState.lyricBlock + (WidgetState.upNext?.let { "\nUp next: $it" } ?: ""))
             WidgetState.device?.let { views.setTextViewText(R.id.widget_artist, "${WidgetState.artist} • 🎧 $it") }
             views.setTextViewText(R.id.widget_fav, if (WidgetState.favorite) "♥" else "♡")
             views.setOnClickPendingIntent(R.id.widget_fav, pendingBroadcast(context, ACTION_FAV, 4))

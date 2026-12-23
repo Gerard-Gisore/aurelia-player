@@ -252,7 +252,7 @@ fun HomeScreen(
                             }
                         )
                     }
-                    mixes.forEach { (mixName, builder) ->
+                    buildSmartMixes(tracks).forEach { (mixName, builder) ->
                         item {
                             val built = remember(tracks, mixName) { runCatching { builder() }.getOrDefault(emptyList()) }
                             MixCollageCard(
@@ -277,7 +277,7 @@ fun HomeScreen(
         // Recently Played
         if (isVisible(HomeSection.RECENTLY_PLAYED) && recentlyPlayed.isNotEmpty()) {
             item {
-                LiquidGlassSectionHeader("Recently Played", "All Songs") { onOpenLibraryTab("Songs") }
+                LiquidGlassSectionHeader("Recently Played", actionLabel = "All Songs", onAction = { onOpenLibraryTab("Songs") })
                 Spacer(Modifier.height(10.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(recentlyPlayed, key = { "hp_rp_${it.id}" }) { t ->
@@ -290,7 +290,7 @@ fun HomeScreen(
         // Recently Added
         if (isVisible(HomeSection.RECENTLY_ADDED) && recentlyAdded.isNotEmpty()) {
             item {
-                LiquidGlassSectionHeader("Recently Added", "Library") { onOpenLibraryTab("Songs") }
+                LiquidGlassSectionHeader("Recently Added", actionLabel = "Library", onAction = { onOpenLibraryTab("Songs") })
                 Spacer(Modifier.height(10.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(recentlyAdded, key = { "hp_ra_${it.id}" }) { t ->
@@ -303,7 +303,7 @@ fun HomeScreen(
         // Favorite Playlists
         if (isVisible(HomeSection.PLAYLISTS) && playlists.isNotEmpty()) {
             item {
-                LiquidGlassSectionHeader("Your Playlists", "See All") { onOpenLibraryTab("Playlists") }
+                LiquidGlassSectionHeader("Your Playlists", actionLabel = "See All", onAction = { onOpenLibraryTab("Playlists") })
                 Spacer(Modifier.height(10.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(playlists.take(10), key = { "hp_pl_${it.id}" }) { pl ->
@@ -331,7 +331,7 @@ fun HomeScreen(
         // Recommended Albums
         if (isVisible(HomeSection.ALBUMS) && topAlbums.isNotEmpty()) {
             item {
-                LiquidGlassSectionHeader("Recommended Albums", "Albums") { onOpenLibraryTab("Albums") }
+                LiquidGlassSectionHeader("Recommended Albums", actionLabel = "Albums", onAction = { onOpenLibraryTab("Albums") })
                 Spacer(Modifier.height(10.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(topAlbums, key = { "hp_alb_${it.key}" }) { (albName, albTracks) ->
@@ -352,7 +352,7 @@ fun HomeScreen(
         // Favorite Artists
         if (isVisible(HomeSection.ARTISTS) && topArtists.isNotEmpty()) {
             item {
-                LiquidGlassSectionHeader("Favorite Artists", "Artists") { onOpenLibraryTab("Artists") }
+                LiquidGlassSectionHeader("Favorite Artists", actionLabel = "Artists", onAction = { onOpenLibraryTab("Artists") })
                 Spacer(Modifier.height(10.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(topArtists, key = { "hp_art_${it.key}" }) { (artName, artTracks) ->

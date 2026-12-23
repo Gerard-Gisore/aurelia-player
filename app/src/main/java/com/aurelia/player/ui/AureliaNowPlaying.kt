@@ -1,125 +1,1080 @@
 package com.aurelia.player.ui
 
-import androidx.compose.foundation.*
+import android.content.res.Configuration
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.RepeatOne
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.TextDecrease
+import androidx.compose.material.icons.rounded.TextIncrease
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.*
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.*
-import com.aurelia.player.R
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import coil.compose.AsyncImage
+import com.aurelia.player.data.GlassProfile
 import com.aurelia.player.data.Track
-import com.aurelia.player.ui.glass.*
+import com.aurelia.player.media.EmbeddedArtRequest
+import com.aurelia.player.media.LyricsCandidate
+import com.aurelia.player.ui.glass.GlassTier
+import com.aurelia.player.ui.glass.LiquidGlassButton
+import com.aurelia.player.ui.glass.LiquidGlassCapsule
+import com.aurelia.player.ui.glass.LiquidGlassDivider
+import com.aurelia.player.ui.glass.LiquidGlassPanel
+import com.aurelia.player.ui.glass.LocalAdaptiveAccent
+import com.aurelia.player.ui.glass.LocalGlassProfile
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.roundToInt
 
-private fun time(ms: Long) = "%d:%02d".format(ms / 60000, ms / 1000 % 60)
+private fun fmtTime(ms: Long) = formatDuration(ms)
 
+/**
+ * Unified flagship Now Playing screen combining Apple Liquid Glass visuals,
+ * Oto Music clarity, and Poweramp-style responsive gestures.
+ */
 @Composable
-private fun Glyph(res: Int, size: Int, onClick: () -> Unit, lit: Boolean = false, dim: Boolean = false) {
-    LiquidGlassButton(onClick = onClick, size = size.dp, highlighted = lit) {
-        Icon(painterResource(res), null, Modifier.size((size * 0.42f).dp),
-            tint = if (lit) Color(0xFF0A1A33) else Ink.copy(alpha = if (dim) 0.45f else 1f))
-    }
-}
-
-@Composable
-fun AureliaNowPlaying(track: Track, viewModel: PlayerViewModel, onClose: () -> Unit, onOpenQueue: () -> Unit, onMore: () -> Unit) {
+fun AureliaNowPlaying(
+    track: Track,
+    viewModel: PlayerViewModel,
+    onClose: () -> Unit,
+    onOpenQueue: () -> Unit,
+    onOpenEq: () -> Unit = {},
+    startWithLyrics: Boolean = false
+) {
     val playing by viewModel.isPlaying.collectAsState()
     val pos by viewModel.positionMs.collectAsState()
     val dur by viewModel.durationMs.collectAsState()
     val shuffle by viewModel.shuffleEnabled.collectAsState()
     val repeat by viewModel.repeatMode.collectAsState()
     val lines by viewModel.lyricsLines.collectAsState()
-    var drag by remember { mutableStateOf<Float?>(null) }
+    val plainLyrics by viewModel.plainLyrics.collectAsState()
+    val lyricsLoading by viewModel.lyricsLoading.collectAsState()
+    val lyricsSource by viewModel.lyricsSource.collectAsState()
+    val lyricsOffset by viewModel.lyricsOffsetMs.collectAsState()
+    val visBands by viewModel.visualizerBands.collectAsState()
+    val device by viewModel.device.collectAsState()
+    val sleepMin by viewModel.sleepMinutes.collectAsState()
+    val profile = LocalGlassProfile.current
     val accent = LocalAdaptiveAccent.current
-    val line = lines.lastOrNull { pos >= it.timeMs }?.text.orEmpty()
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
 
-    Column(
-        Modifier.fillMaxSize().background(shade(0xFF07122B))
-            .background(Brush.verticalGradient(listOf(accent.copy(0.55f), accent.copy(0.12f), Color.Transparent)))
-            .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) {}
-            .systemBarsPadding().padding(horizontal = 22.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+    var showLyrics by remember { mutableStateOf(startWithLyrics) }
+    var showManualSearch by remember { mutableStateOf(false) }
+    var seekDrag by remember { mutableStateOf<Float?>(null) }
+    var artDragX by remember { mutableFloatStateOf(0f) }
+    var verticalDrag by remember { mutableFloatStateOf(0f) }
+    var gestureToast by remember { mutableStateOf<String?>(null) }
+
+    val adjPos = (pos - lyricsOffset).coerceAtLeast(0L)
+    val activeLyricIdx = remember(lines, adjPos) {
+        if (lines.isEmpty()) -1 else lines.indexOfLast { adjPos >= it.timeMs }.coerceAtLeast(0)
+    }
+    val activeLyricText = if (activeLyricIdx >= 0) lines[activeLyricIdx].text else ""
+
+    fun flashToast(msg: String) {
+        gestureToast = msg
+        scope.launch {
+            delay(1200)
+            if (gestureToast == msg) gestureToast = null
+        }
+    }
+
+    if (showManualSearch) {
+        ManualLyricsSearchDialog(
+            track = track,
+            viewModel = viewModel,
+            onDismiss = { showManualSearch = false }
+        )
+    }
+
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(AureliaPalette.backgroundBase)
+            .clickable(remember { MutableInteractionSource() }, null) {}
+            .pointerInput(showLyrics) {
+                if (!showLyrics) {
+                    detectVerticalDragGestures(
+                        onDragStart = { verticalDrag = 0f },
+                        onVerticalDrag = { _, delta -> verticalDrag += delta },
+                        onDragEnd = {
+                            when {
+                                verticalDrag > 140f -> onClose()
+                                verticalDrag < -140f -> showLyrics = true
+                            }
+                            verticalDrag = 0f
+                        },
+                        onDragCancel = { verticalDrag = 0f }
+                    )
+                }
+            }
     ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            TextButton(onClick = onClose) { Text("⌄ Close", color = Ink) }
-            TextButton(onClick = onMore) { Text("More options", color = Ink) }
+        // Dynamic artwork-derived ambient background
+        if (profile != GlassProfile.PERFORMANCE) {
+            AsyncImage(
+                model = EmbeddedArtRequest(track.uri),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().blur(78.dp).graphicsLayer { alpha = if (lightMode) 0.28f else 0.46f }
+            )
         }
-        // Artwork takes whatever height is left, so nothing gets cut off on smaller screens
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().swipeSkip(viewModel), contentAlignment = Alignment.Center) {
-            val side = minOf(maxWidth, maxHeight).value.toInt()
-            TrackArt(track, size = side, corner = 32)
-        }
-        Spacer(Modifier.height(12.dp))
-        Text(line, color = Ink, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, minLines = 2,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-        LiquidGlassPanel(Modifier.fillMaxWidth(), cornerRadius = 30.dp) {
-            Text(track.title, color = Ink, fontSize = 21.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(track.artist, color = Ink.copy(0.75f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            GlassSeek(drag ?: if (dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 0f,
-                onDrag = { drag = it },
-                onDone = { drag?.let { viewModel.seekTo((it * dur).toLong()) }; drag = null })
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(time(pos), color = Ink.copy(0.7f), fontSize = 12.sp)
-                Text(time(dur), color = Ink.copy(0.7f), fontSize = 12.sp)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            accent.copy(alpha = if (lightMode) 0.26f else 0.34f),
+                            AureliaPalette.backgroundBase.copy(alpha = if (lightMode) 0.72f else 0.68f),
+                            AureliaPalette.backgroundBase.copy(alpha = if (lightMode) 0.90f else 0.88f)
+                        )
+                    )
+                )
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .systemBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            // Pull indicator handle
+            Box(
+                modifier = Modifier
+                    .width(40.dp)
+                    .height(4.dp)
+                    .clip(CircleShape)
+                    .background(AureliaPalette.inkPrimary.copy(alpha = 0.28f))
+            )
+            Spacer(Modifier.height(8.dp))
+
+            // Top Bar
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                LiquidGlassButton(onClick = onClose, size = 40.dp) {
+                    Icon(Icons.Rounded.KeyboardArrowDown, "Minimize", tint = AureliaPalette.inkPrimary, modifier = Modifier.size(24.dp))
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 10.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onClose(); openedAlbum = track.album }
+                        .padding(vertical = 2.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = if (showLyrics) "LYRICS" else "PLAYING FROM ALBUM",
+                        color = AureliaPalette.inkTertiary,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.2.sp
+                    )
+                    Text(
+                        text = track.album.ifBlank { "Library" },
+                        color = AureliaPalette.inkPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                LiquidGlassButton(onClick = { openedSongInfo = track }, size = 40.dp) {
+                    Icon(Icons.Rounded.Info, "Song info", tint = AureliaPalette.inkPrimary, modifier = Modifier.size(19.dp))
+                }
             }
-            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                Glyph(R.drawable.ic_aurelia_prev, 58, { viewModel.previous() })
-                Glyph(if (playing) R.drawable.ic_aurelia_pause else R.drawable.ic_aurelia_play, 78, { viewModel.togglePlayPause() }, lit = true)
-                Glyph(R.drawable.ic_aurelia_next, 58, { viewModel.next() })
+
+            Spacer(Modifier.height(10.dp))
+
+            if (isLandscape && !showLyrics) {
+                Row(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(22.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    BoxWithConstraints(
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        val side = minOf(maxWidth, maxHeight).value.toInt().coerceAtMost(320)
+                        ArtworkStage(
+                            track = track,
+                            side = side,
+                            artDragX = artDragX,
+                            onDragChange = { artDragX = it },
+                            onDragEnd = {
+                                if (artDragX < -100f) { haptic.performHapticFeedback(HapticFeedbackType.LongPress); viewModel.next() }
+                                else if (artDragX > 100f) { haptic.performHapticFeedback(HapticFeedbackType.LongPress); viewModel.previous() }
+                                artDragX = 0f
+                            },
+                            onDoubleTap = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                when (AureliaUiPrefs.doubleTapAction) {
+                                    DoubleTapAction.FAVORITE -> {
+                                        viewModel.toggleFavorite(track)
+                                        flashToast(if (!track.isFavorite) "Added to Favorites" else "Removed from Favorites")
+                                    }
+                                    DoubleTapAction.PLAY_PAUSE -> {
+                                        viewModel.togglePlayPause()
+                                        flashToast(if (playing) "Paused" else "Playing")
+                                    }
+                                    DoubleTapAction.LYRICS -> showLyrics = true
+                                    DoubleTapAction.NONE -> Unit
+                                }
+                            },
+                            onLongPress = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                menuTrack = track
+                            },
+                            gestureToast = gestureToast
+                        )
+                    }
+                    Column(
+                        modifier = Modifier.weight(1.1f).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        NowPlayingControlsBlock(
+                            track = track,
+                            playing = playing,
+                            pos = pos,
+                            dur = dur,
+                            shuffle = shuffle,
+                            repeat = repeat,
+                            seekDrag = seekDrag,
+                            visBands = visBands,
+                            device = device,
+                            onSeekDrag = { seekDrag = it },
+                            onSeekDone = { seekDrag?.let { viewModel.seekTo((it * dur).toLong()) }; seekDrag = null },
+                            onTogglePlay = { viewModel.togglePlayPause() },
+                            onPrev = { viewModel.previous() },
+                            onNext = { viewModel.next() },
+                            onShuffle = { viewModel.toggleShuffle() },
+                            onRepeat = { viewModel.cycleRepeat() },
+                            onFavorite = { viewModel.toggleFavorite(track) },
+                            onOpenArtist = { onClose(); openedArtist = track.artist },
+                            onOpenAlbum = { onClose(); openedAlbum = track.album }
+                        )
+                    }
+                }
+            } else {
+                // Main Portrait Stage: Artwork OR Synced Lyrics
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    if (showLyrics) {
+                        SyncedLyricsPanel(
+                            track = track,
+                            lines = lines,
+                            plainLyrics = plainLyrics,
+                            loading = lyricsLoading,
+                            source = lyricsSource,
+                            activeIdx = activeLyricIdx,
+                            offsetMs = lyricsOffset,
+                            onSeek = { viewModel.seekTo((it + lyricsOffset).coerceAtLeast(0L)) },
+                            onAdjustOffset = { viewModel.adjustLyricsOffset(it) },
+                            onResetOffset = { viewModel.resetLyricsOffset() },
+                            onFontSizeDelta = { delta ->
+                                AureliaUiPrefs.lyricsFontSizeSp = (AureliaUiPrefs.lyricsFontSizeSp + delta).coerceIn(15f, 32f)
+                                AureliaUiPrefs.persist(context)
+                            },
+                            onManualSearch = { showManualSearch = true },
+                            onClose = { showLyrics = false }
+                        )
+                    } else {
+                        Column(
+                            modifier = Modifier.fillMaxSize(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            BoxWithConstraints(
+                                modifier = Modifier.weight(1f).fillMaxWidth(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                val side = minOf(maxWidth, maxHeight).value.toInt().coerceAtMost(350)
+                                ArtworkStage(
+                                    track = track,
+                                    side = side,
+                                    artDragX = artDragX,
+                                    onDragChange = { artDragX = it },
+                                    onDragEnd = {
+                                        if (artDragX < -100f) { haptic.performHapticFeedback(HapticFeedbackType.LongPress); viewModel.next() }
+                                        else if (artDragX > 100f) { haptic.performHapticFeedback(HapticFeedbackType.LongPress); viewModel.previous() }
+                                        artDragX = 0f
+                                    },
+                                    onDoubleTap = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        when (AureliaUiPrefs.doubleTapAction) {
+                                            DoubleTapAction.FAVORITE -> {
+                                                viewModel.toggleFavorite(track)
+                                                flashToast(if (!track.isFavorite) "Added to Favorites" else "Removed from Favorites")
+                                            }
+                                            DoubleTapAction.PLAY_PAUSE -> {
+                                                viewModel.togglePlayPause()
+                                                flashToast(if (playing) "Paused" else "Playing")
+                                            }
+                                            DoubleTapAction.LYRICS -> showLyrics = true
+                                            DoubleTapAction.NONE -> Unit
+                                        }
+                                    },
+                                    onLongPress = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        menuTrack = track
+                                    },
+                                    gestureToast = gestureToast
+                                )
+                            }
+
+                            // Subtle live lyric teaser (tap to open full synced lyrics)
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 8.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { showLyrics = true }
+                                    .padding(vertical = 4.dp, horizontal = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = activeLyricText.ifBlank { if (lyricsLoading) "Loading lyrics…" else "Swipe up or tap for lyrics" },
+                                    color = if (activeLyricText.isNotBlank()) AureliaPalette.inkPrimary else AureliaPalette.inkTertiary,
+                                    fontSize = if (activeLyricText.isNotBlank()) 15.5.sp else 12.sp,
+                                    fontWeight = if (activeLyricText.isNotBlank()) FontWeight.SemiBold else FontWeight.Medium,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            NowPlayingControlsBlock(
+                                track = track,
+                                playing = playing,
+                                pos = pos,
+                                dur = dur,
+                                shuffle = shuffle,
+                                repeat = repeat,
+                                seekDrag = seekDrag,
+                                visBands = visBands,
+                                device = device,
+                                onSeekDrag = { seekDrag = it },
+                                onSeekDone = { seekDrag?.let { viewModel.seekTo((it * dur).toLong()) }; seekDrag = null },
+                                onTogglePlay = { viewModel.togglePlayPause() },
+                                onPrev = { viewModel.previous() },
+                                onNext = { viewModel.next() },
+                                onShuffle = { viewModel.toggleShuffle() },
+                                onRepeat = { viewModel.cycleRepeat() },
+                                onFavorite = { viewModel.toggleFavorite(track) },
+                                onOpenArtist = { onClose(); openedArtist = track.artist },
+                                onOpenAlbum = { onClose(); openedAlbum = track.album }
+                            )
+                        }
+                    }
+                }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                Glyph(if (shuffle) R.drawable.ic_aurelia_shuffle_on else R.drawable.ic_aurelia_shuffle_off, 44, { viewModel.toggleShuffle() }, dim = !shuffle)
-                Glyph(if (track.isFavorite) R.drawable.ic_aurelia_fav_on else R.drawable.ic_aurelia_fav_off, 44, { viewModel.toggleFavorite(track) })
-                Glyph(when (repeat) { 0 -> R.drawable.ic_aurelia_repeat_off; 1 -> R.drawable.ic_aurelia_repeat_one; else -> R.drawable.ic_aurelia_repeat_all }, 44, { viewModel.cycleRepeat() }, dim = repeat == 0)
+
+            Spacer(Modifier.height(10.dp))
+
+            // Clean bottom quick-action dock
+            LiquidGlassPanel(
+                modifier = Modifier.fillMaxWidth(),
+                cornerRadius = 24.dp,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                tier = GlassTier.FLOATING
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    DockButton(Icons.Rounded.Lyrics, "Lyrics", active = showLyrics) { showLyrics = !showLyrics }
+                    DockButton(Icons.Rounded.QueueMusic, "Queue", active = false) { onOpenQueue() }
+                    DockButton(Icons.Rounded.GraphicEq, "EQ", active = false) { onOpenEq() }
+                    DockButton(
+                        Icons.Rounded.Bedtime,
+                        if (sleepMin > 0) "${sleepMin}m" else "Timer",
+                        active = sleepMin > 0
+                    ) { viewModel.cycleSleepTimer() }
+                    DockButton(Icons.Rounded.MoreHoriz, "More", active = false) { menuTrack = track }
+                }
             }
-        }
-        Row(Modifier.padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            LiquidGlassCapsule(selected = false, onClick = onOpenQueue) { Text("Queue", color = Ink) }
-            LiquidGlassCapsule(selected = false, onClick = { menuTrack = track }) { Text("Add to…", color = Ink) }
+            Spacer(Modifier.height(4.dp))
         }
     }
 }
 
 @Composable
+private fun DockButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    active: Boolean,
+    onClick: () -> Unit
+) {
+    val accent = LocalAdaptiveAccent.current
+    val tint = if (active) accent else AureliaPalette.inkSecondary
+    Column(
+        modifier = Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Icon(icon, label, tint = tint, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.height(2.dp))
+        Text(label, color = tint, fontSize = 10.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
+    }
+}
+
+@Composable
+private fun ArtworkStage(
+    track: Track,
+    side: Int,
+    artDragX: Float,
+    onDragChange: (Float) -> Unit,
+    onDragEnd: () -> Unit,
+    onDoubleTap: () -> Unit,
+    onLongPress: () -> Unit,
+    gestureToast: String?
+) {
+    val animatedOffset by animateFloatAsState(
+        targetValue = artDragX,
+        animationSpec = spring(stiffness = 480f, dampingRatio = 0.8f),
+        label = "artSlide"
+    )
+    Box(
+        modifier = Modifier
+            .size(side.dp)
+            .offset { IntOffset(animatedOffset.roundToInt(), 0) }
+            .graphicsLayer {
+                rotationZ = (animatedOffset / 28f).coerceIn(-6f, 6f)
+            }
+            .pointerInput(track.id) {
+                detectHorizontalDragGestures(
+                    onDragEnd = onDragEnd,
+                    onDragCancel = onDragEnd
+                ) { _, amount ->
+                    onDragChange((artDragX + amount).coerceIn(-220f, 220f))
+                }
+            }
+            .pointerInput(track.id) {
+                detectTapGestures(
+                    onDoubleTap = { onDoubleTap() },
+                    onLongPress = { onLongPress() }
+                )
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        TrackArt(track = track, size = side, corner = 28, elevation = 22)
+        AnimatedVisibility(
+            visible = gestureToast != null,
+            enter = fadeIn(tween(160)),
+            exit = fadeOut(tween(240))
+        ) {
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(Color(0xCC0A111F))
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+            ) {
+                Text(gestureToast.orEmpty(), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun NowPlayingControlsBlock(
+    track: Track,
+    playing: Boolean,
+    pos: Long,
+    dur: Long,
+    shuffle: Boolean,
+    repeat: Int,
+    seekDrag: Float?,
+    visBands: List<Float>,
+    device: String?,
+    onSeekDrag: (Float) -> Unit,
+    onSeekDone: () -> Unit,
+    onTogglePlay: () -> Unit,
+    onPrev: () -> Unit,
+    onNext: () -> Unit,
+    onShuffle: () -> Unit,
+    onRepeat: () -> Unit,
+    onFavorite: () -> Unit,
+    onOpenArtist: () -> Unit,
+    onOpenAlbum: () -> Unit
+) {
+    val accent = LocalAdaptiveAccent.current
+    LiquidGlassPanel(
+        modifier = Modifier.fillMaxWidth(),
+        cornerRadius = 28.dp,
+        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp),
+        tier = GlassTier.PROMINENT
+    ) {
+        // Title + Favorite
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = track.title,
+                    color = AureliaPalette.inkPrimary,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "${track.artist}  ›",
+                    color = accent,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.clickable(onClick = onOpenArtist)
+                )
+            }
+            LiquidGlassButton(onClick = onFavorite, size = 42.dp) {
+                Icon(
+                    imageVector = if (track.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                    contentDescription = "Favorite",
+                    tint = if (track.isFavorite) AureliaPalette.favorite else AureliaPalette.inkPrimary,
+                    modifier = Modifier.size(21.dp)
+                )
+            }
+        }
+
+        if (device != null) {
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Icon(Icons.Rounded.Headphones, null, tint = AureliaPalette.inkTertiary, modifier = Modifier.size(13.dp))
+                Text(device, color = AureliaPalette.inkTertiary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+
+        // Subtle live audio visualizer strip
+        if (visBands.isNotEmpty() && playing) {
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth().height(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.Bottom
+            ) {
+                visBands.take(24).forEach { v ->
+                    Box(
+                        modifier = Modifier
+                            .width(3.dp)
+                            .height((2f + v * 14f).dp)
+                            .clip(CircleShape)
+                            .background(accent.copy(alpha = 0.35f + v * 0.55f))
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
+
+        val progress = seekDrag ?: if (dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 0f
+        GlassSeek(
+            value = progress,
+            accent = accent,
+            onDrag = onSeekDrag,
+            onDone = onSeekDone
+        )
+
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            val displayPos = seekDrag?.let { (it * dur).toLong() } ?: pos
+            Text(fmtTime(displayPos), color = AureliaPalette.inkSecondary, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+            Text("-${fmtTime(max(0L, dur - displayPos))}", color = AureliaPalette.inkSecondary, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        // Transport Controls Row
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            LiquidGlassButton(onClick = onShuffle, size = 40.dp) {
+                Icon(
+                    Icons.Rounded.Shuffle,
+                    "Shuffle",
+                    tint = if (shuffle) accent else AureliaPalette.inkTertiary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            LiquidGlassButton(onClick = onPrev, size = 50.dp) {
+                Icon(Icons.Rounded.SkipPrevious, "Previous", tint = AureliaPalette.inkPrimary, modifier = Modifier.size(28.dp))
+            }
+            LiquidGlassButton(onClick = onTogglePlay, size = 68.dp, highlighted = true) {
+                Icon(
+                    if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    "Play or Pause",
+                    tint = Color(0xFF0A1729),
+                    modifier = Modifier.size(34.dp)
+                )
+            }
+            LiquidGlassButton(onClick = onNext, size = 50.dp) {
+                Icon(Icons.Rounded.SkipNext, "Next", tint = AureliaPalette.inkPrimary, modifier = Modifier.size(28.dp))
+            }
+            LiquidGlassButton(onClick = onRepeat, size = 40.dp) {
+                Icon(
+                    when (repeat) {
+                        1 -> Icons.Rounded.RepeatOne
+                        else -> Icons.Rounded.Repeat
+                    },
+                    "Repeat",
+                    tint = if (repeat == 0) AureliaPalette.inkTertiary else accent,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SyncedLyricsPanel(
+    track: Track,
+    lines: List<com.aurelia.player.media.LyricLine>,
+    plainLyrics: String?,
+    loading: Boolean,
+    source: String?,
+    activeIdx: Int,
+    offsetMs: Long,
+    onSeek: (Long) -> Unit,
+    onAdjustOffset: (Long) -> Unit,
+    onResetOffset: () -> Unit,
+    onFontSizeDelta: (Float) -> Unit,
+    onManualSearch: () -> Unit,
+    onClose: () -> Unit
+) {
+    val accent = LocalAdaptiveAccent.current
+    val listState = rememberLazyListState()
+    var autoFollow by remember { mutableStateOf(true) }
+
+    LaunchedEffect(activeIdx, autoFollow) {
+        if (autoFollow && activeIdx >= 0 && lines.isNotEmpty()) {
+            listState.animateScrollToItem(index = max(0, activeIdx - 2))
+        }
+    }
+
+    LaunchedEffect(listState.isScrollInProgress) {
+        if (listState.isScrollInProgress) autoFollow = false
+    }
+
+    LiquidGlassPanel(
+        modifier = Modifier.fillMaxSize(),
+        cornerRadius = 28.dp,
+        contentPadding = PaddingValues(14.dp),
+        tier = GlassTier.SURFACE
+    ) {
+        // Lyrics Toolbar
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    track.title,
+                    color = AureliaPalette.inkPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    source ?: if (loading) "Searching…" else "No lyrics source",
+                    color = accent,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                LiquidGlassButton(onClick = { onFontSizeDelta(-2f) }, size = 32.dp) {
+                    Icon(Icons.Rounded.TextDecrease, "Smaller", tint = AureliaPalette.inkPrimary, modifier = Modifier.size(16.dp))
+                }
+                LiquidGlassButton(onClick = { onFontSizeDelta(2f) }, size = 32.dp) {
+                    Icon(Icons.Rounded.TextIncrease, "Larger", tint = AureliaPalette.inkPrimary, modifier = Modifier.size(16.dp))
+                }
+                LiquidGlassButton(onClick = onManualSearch, size = 32.dp) {
+                    Icon(Icons.Rounded.Search, "Search lyrics", tint = AureliaPalette.inkPrimary, modifier = Modifier.size(16.dp))
+                }
+                LiquidGlassButton(onClick = onClose, size = 32.dp) {
+                    Icon(Icons.Rounded.Close, "Close lyrics", tint = AureliaPalette.inkPrimary, modifier = Modifier.size(16.dp))
+                }
+            }
+        }
+
+        // Sync offset bar for synced lyrics
+        if (lines.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    LiquidGlassCapsule(selected = false, onClick = { onAdjustOffset(-500L) }, contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp)) {
+                        Text("-0.5s", color = AureliaPalette.inkSecondary, fontSize = 11.sp)
+                    }
+                    Text(
+                        text = if (offsetMs == 0L) "Sync 0.0s" else "Sync ${"%+.1f".format(offsetMs / 1000f)}s",
+                        color = if (offsetMs == 0L) AureliaPalette.inkTertiary else accent,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.clickable(onClick = onResetOffset)
+                    )
+                    LiquidGlassCapsule(selected = false, onClick = { onAdjustOffset(500L) }, contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp)) {
+                        Text("+0.5s", color = AureliaPalette.inkSecondary, fontSize = 11.sp)
+                    }
+                }
+                if (!autoFollow) {
+                    LiquidGlassCapsule(selected = true, onClick = { autoFollow = true }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
+                        Text("Follow", color = AureliaPalette.inkPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
+        LiquidGlassDivider()
+
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            when {
+                loading -> {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = accent, modifier = Modifier.size(30.dp))
+                    }
+                }
+                lines.isNotEmpty() -> {
+                    val fSize = AureliaUiPrefs.lyricsFontSizeSp
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(vertical = 28.dp, horizontal = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        itemsIndexed(lines, key = { idx, _ -> "syn_$idx" }) { idx, line ->
+                            val isActive = idx == activeIdx
+                            Text(
+                                text = line.text,
+                                color = if (isActive) AureliaPalette.inkPrimary else AureliaPalette.inkTertiary,
+                                fontSize = if (isActive) fSize.sp else (fSize * 0.78f).sp,
+                                lineHeight = if (isActive) (fSize * 1.32f).sp else (fSize * 1.1f).sp,
+                                fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .animateContentSize()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        onSeek(line.timeMs)
+                                        autoFollow = true
+                                    }
+                                    .padding(vertical = 2.dp, horizontal = 4.dp)
+                            )
+                        }
+                    }
+                }
+                !plainLyrics.isNullOrBlank() -> {
+                    val fSize = (AureliaUiPrefs.lyricsFontSizeSp * 0.8f).coerceIn(14f, 24f)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(vertical = 16.dp, horizontal = 6.dp)
+                    ) {
+                        Text(
+                            text = plainLyrics,
+                            color = AureliaPalette.inkPrimary,
+                            fontSize = fSize.sp,
+                            lineHeight = (fSize * 1.5f).sp
+                        )
+                    }
+                }
+                else -> {
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text("No lyrics found automatically.", color = AureliaPalette.inkSecondary, fontSize = 14.sp)
+                        Spacer(Modifier.height(10.dp))
+                        LiquidGlassCapsule(selected = true, onClick = onManualSearch) {
+                            Icon(Icons.Rounded.Search, null, tint = AureliaPalette.inkPrimary, modifier = Modifier.size(16.dp))
+                            Text("Search Manually", color = AureliaPalette.inkPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ManualLyricsSearchDialog(
+    track: Track,
+    viewModel: PlayerViewModel,
+    onDismiss: () -> Unit
+) {
+    val accent = LocalAdaptiveAccent.current
+    val scope = rememberCoroutineScope()
+    var titleQuery by remember { mutableStateOf(track.title) }
+    var artistQuery by remember { mutableStateOf(track.artist) }
+    var results by remember { mutableStateOf<List<LyricsCandidate>>(emptyList()) }
+    var searching by remember { mutableStateOf(false) }
+
+    Dialog(onDismissRequest = onDismiss) {
+        LiquidGlassPanel(
+            modifier = Modifier.fillMaxWidth(),
+            cornerRadius = 26.dp,
+            contentPadding = PaddingValues(18.dp),
+            tier = GlassTier.PROMINENT
+        ) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("Search Lyrics", color = AureliaPalette.inkPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Icon(Icons.Rounded.Close, "Close", tint = AureliaPalette.inkSecondary, modifier = Modifier.size(20.dp).clickable(onClick = onDismiss))
+            }
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(
+                value = titleQuery,
+                onValueChange = { titleQuery = it },
+                label = { Text("Song Title", color = AureliaPalette.inkSecondary) },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = accent,
+                    unfocusedBorderColor = AureliaPalette.divider,
+                    focusedTextColor = AureliaPalette.inkPrimary,
+                    unfocusedTextColor = AureliaPalette.inkPrimary
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(6.dp))
+            OutlinedTextField(
+                value = artistQuery,
+                onValueChange = { artistQuery = it },
+                label = { Text("Artist", color = AureliaPalette.inkSecondary) },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = accent,
+                    unfocusedBorderColor = AureliaPalette.divider,
+                    focusedTextColor = AureliaPalette.inkPrimary,
+                    unfocusedTextColor = AureliaPalette.inkPrimary
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(10.dp))
+            LiquidGlassCapsule(
+                selected = true,
+                onClick = {
+                    searching = true
+                    scope.launch {
+                        results = viewModel.searchLyricsCandidates(artistQuery, titleQuery)
+                        searching = false
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Spacer(Modifier.weight(1f))
+                Text(if (searching) "Searching…" else "Search LRCLIB", color = AureliaPalette.inkPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.weight(1f))
+            }
+            Spacer(Modifier.height(10.dp))
+            Column(Modifier.height(220.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                results.forEach { cand ->
+                    LiquidGlassPanel(
+                        modifier = Modifier.fillMaxWidth().clickable {
+                            val chosen = cand.syncedLyrics ?: cand.plainLyrics ?: return@clickable
+                            viewModel.applyManualLyrics(track, chosen, if (cand.syncedLyrics != null) "LRCLIB (Manual Synced)" else "LRCLIB (Manual)")
+                            onDismiss()
+                        },
+                        cornerRadius = 14.dp,
+                        contentPadding = PaddingValues(10.dp),
+                        tier = GlassTier.SUBTLE
+                    ) {
+                        Text(cand.title, color = AureliaPalette.inkPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1)
+                        Text(
+                            "${cand.artist} • ${if (cand.syncedLyrics != null) "Synced" else "Plain"}",
+                            color = AureliaPalette.inkSecondary,
+                            fontSize = 11.5.sp
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Redesigned Up Next Queue screen with swipe-to-remove, drag handle reorder, and quick actions. */
+@Composable
 fun AureliaQueue(viewModel: PlayerViewModel, onClose: () -> Unit) {
     val queue by viewModel.queue.collectAsState()
     val current by viewModel.currentTrack.collectAsState()
-    Column(Modifier.fillMaxSize().background(shade(0xFF07122B)).systemBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Up Next (${queue.size})", Modifier.weight(1f), color = Ink, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-            TextButton(onClick = onClose) { Text("Close", color = Ink) }
+    val accent = LocalAdaptiveAccent.current
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(AureliaPalette.backgroundBase)
+            .systemBarsPadding()
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column {
+                Text("Up Next", color = AureliaPalette.inkPrimary, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold)
+                Text("${queue.size} tracks in queue", color = AureliaPalette.inkTertiary, fontSize = 12.sp)
+            }
+            LiquidGlassButton(onClick = onClose, size = 40.dp) {
+                Icon(Icons.Rounded.Close, "Close", tint = AureliaPalette.inkPrimary, modifier = Modifier.size(20.dp))
+            }
         }
-        Row(Modifier.padding(horizontal = 6.dp)) {
-            TextButton(onClick = { viewModel.createPlaylist("Saved queue", queue.map { it.id }) }) { Text("Save as playlist", color = Ink) }
-            TextButton(onClick = { viewModel.clearUpcoming() }) { Text("Clear upcoming", color = Ink) }
+
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            LiquidGlassCapsule(selected = false, onClick = {
+                viewModel.createPlaylist("Saved Queue", queue.map { it.id }, "user", "Saved from Up Next")
+            }) {
+                Text("Save Playlist", color = AureliaPalette.inkPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            }
+            LiquidGlassCapsule(selected = false, onClick = { viewModel.clearUpcoming() }) {
+                Text("Clear Upcoming", color = AureliaPalette.inkSecondary, fontSize = 12.sp)
+            }
         }
-        Text("Tap to play • swipe to remove • drag ≡ to move", Modifier.padding(horizontal = 18.dp), color = Ink.copy(0.6f), fontSize = 12.sp)
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp)) {
-            items(queue.size) { i ->
+
+        Text(
+            "Swipe row to remove • Drag handle to reorder",
+            Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
+            color = AureliaPalette.inkTertiary,
+            fontSize = 11.sp
+        )
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            items(queue.size, key = { i -> "q_${i}_${queue[i].id}" }) { i ->
                 val t = queue.getOrNull(i) ?: return@items
-                var x by remember(t.id, i) { mutableStateOf(0f) }
-                var y by remember(t.id, i) { mutableStateOf(0f) }
+                val isCurrent = t.id == current?.id
+                var x by remember(t.id, i) { mutableFloatStateOf(0f) }
+                var y by remember(t.id, i) { mutableFloatStateOf(0f) }
                 Row(
-                    Modifier.fillMaxWidth().height(62.dp)
-                        .graphicsLayerOffset(x, y)
+                    Modifier
+                        .fillMaxWidth()
+                        .height(62.dp)
+                        .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
                         .clip(RoundedCornerShape(16.dp))
-                        .background(if (t.id == current?.id) Ink.copy(0.16f) else Color.Transparent)
+                        .background(if (isCurrent) accent.copy(alpha = if (lightMode) 0.16f else 0.22f) else Color.Transparent)
                         .pointerInput(i, queue) {
                             detectHorizontalDragGestures(
-                                onDragEnd = { if (kotlin.math.abs(x) > size.width / 3) viewModel.removeFromQueue(i); x = 0f },
+                                onDragEnd = {
+                                    if (abs(x) > size.width / 3f) viewModel.removeFromQueue(i)
+                                    x = 0f
+                                },
                                 onDragCancel = { x = 0f }
                             ) { _, d -> x += d }
                         }
@@ -129,51 +1084,69 @@ fun AureliaQueue(viewModel: PlayerViewModel, onClose: () -> Unit) {
                 ) {
                     TrackArt(t, size = 46, corner = 12)
                     Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                        Text(t.title, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
-                        Text(t.artist, color = Ink.copy(0.65f), maxLines = 1, fontSize = 12.sp)
+                        Text(
+                            t.title,
+                            color = if (isCurrent) accent else AureliaPalette.inkPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
+                            fontSize = 14.sp
+                        )
+                        Text(t.artist, color = AureliaPalette.inkSecondary, maxLines = 1, fontSize = 12.sp)
                     }
-                    Text("≡", color = Ink.copy(0.7f), fontSize = 26.sp, modifier = Modifier.pointerInput(i, queue) {
-                        detectVerticalDragGestures(
-                            onDragEnd = {
-                                val to = (i + (y / 62.dp.toPx()).roundToInt()).coerceIn(0, queue.lastIndex)
-                                y = 0f
-                                if (to != i) viewModel.moveQueueItem(i, to)
-                            },
-                            onDragCancel = { y = 0f }
-                        ) { change, d -> change.consume(); y += d }
-                    }.padding(12.dp))
+                    Icon(
+                        imageVector = Icons.Rounded.DragHandle,
+                        contentDescription = "Reorder",
+                        tint = AureliaPalette.inkTertiary,
+                        modifier = Modifier
+                            .pointerInput(i, queue) {
+                                detectVerticalDragGestures(
+                                    onDragEnd = {
+                                        val to = (i + (y / 62.dp.toPx()).roundToInt()).coerceIn(0, queue.lastIndex)
+                                        y = 0f
+                                        if (to != i) viewModel.moveQueueItem(i, to)
+                                    },
+                                    onDragCancel = { y = 0f }
+                                ) { change, d -> change.consume(); y += d }
+                            }
+                            .padding(10.dp)
+                            .size(22.dp)
+                    )
                 }
             }
         }
     }
 }
 
-private fun Modifier.graphicsLayerOffset(x: Float, y: Float) =
-    this.then(Modifier.offset { IntOffset(x.roundToInt(), y.roundToInt()) })
-
-/** Slim glass track with a round knob. Tap or drag to seek. */
+/** Slim glass seek track with glowing active line & tactile knob. */
 @Composable
-private fun GlassSeek(value: Float, onDrag: (Float) -> Unit, onDone: () -> Unit) {
+private fun GlassSeek(value: Float, accent: Color, onDrag: (Float) -> Unit, onDone: () -> Unit) {
     val drag by rememberUpdatedState(onDrag)
     val done by rememberUpdatedState(onDone)
-    val ink = Ink
+    val trackBg = AureliaPalette.inkPrimary.copy(alpha = 0.20f)
+    val activeColor = accent
     Canvas(
-        Modifier.fillMaxWidth().height(34.dp)
+        Modifier
+            .fillMaxWidth()
+            .height(34.dp)
             .pointerInput(Unit) {
-                detectTapGestures { drag(it.x / size.width); done() }
+                detectTapGestures { drag((it.x / size.width).coerceIn(0f, 1f)); done() }
             }
             .pointerInput(Unit) {
-                detectHorizontalDragGestures(onDragEnd = { done() }, onDragCancel = { done() }) { change, _ ->
+                detectHorizontalDragGestures(
+                    onDragEnd = { done() },
+                    onDragCancel = { done() }
+                ) { change, _ ->
                     drag((change.position.x / size.width).coerceIn(0f, 1f))
                 }
             }
     ) {
         val y = center.y
-        val x = size.width * value
-        val w = 6.dp.toPx()
-        drawLine(ink.copy(alpha = 0.22f), Offset(0f, y), Offset(size.width, y), w, StrokeCap.Round)
-        drawLine(ink, Offset(0f, y), Offset(x, y), w, StrokeCap.Round)
-        drawCircle(ink.copy(alpha = 0.25f), 13.dp.toPx(), Offset(x, y))
-        drawCircle(ink, 7.dp.toPx(), Offset(x, y))
+        val x = size.width * value.coerceIn(0f, 1f)
+        val stroke = 5.dp.toPx()
+        drawLine(trackBg, Offset(0f, y), Offset(size.width, y), stroke, StrokeCap.Round)
+        drawLine(activeColor, Offset(0f, y), Offset(x, y), stroke, StrokeCap.Round)
+        drawCircle(activeColor.copy(alpha = 0.28f), 12.dp.toPx(), Offset(x, y))
+        drawCircle(Color.White, 6.5.dp.toPx(), Offset(x, y))
     }
 }

@@ -1,79 +1,101 @@
 package com.aurelia.player.ui
 
-import androidx.compose.animation.core.*
-import androidx.compose.foundation.*
-import androidx.compose.foundation.layout.*
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.*
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.*
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.*
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.aurelia.player.data.Track
-import kotlinx.coroutines.launch
+import com.aurelia.player.ui.glass.LocalAdaptiveAccent
 
+/** One sleek glass pill of live synced lyrics; takes no space when none are active. */
 @Composable
-fun FloatingLyricCard(track: Track, viewModel: PlayerViewModel, modifier: Modifier = Modifier) {
+fun FloatingLyricCard(
+    track: Track,
+    viewModel: PlayerViewModel,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null
+) {
     val lines by viewModel.lyricsLines.collectAsState()
     val pos by viewModel.positionMs.collectAsState()
-    val scope = rememberCoroutineScope()
-    var title by remember { mutableStateOf("") }
-    var info by remember { mutableStateOf<String?>(null) }
-    val line = lines.lastOrNull { pos >= it.timeMs }?.text
-    val shape = RoundedCornerShape(22.dp)
+    val offset by viewModel.lyricsOffsetMs.collectAsState()
+    val accent = LocalAdaptiveAccent.current
+    val adjPos = (pos - offset).coerceAtLeast(0L)
+    val line = lines.lastOrNull { adjPos >= it.timeMs }?.text?.ifBlank { null } ?: return
 
-    val device by viewModel.device.collectAsState()
-    fun open(name: String, q: String) { title = name; info = "Loading..."; scope.launch { info = viewModel.about(q) } }
-    val small = PaddingValues(horizontal = 8.dp)
-
-    // One slim row so the card covers as little of the screen as possible
     Row(
-        modifier.fillMaxWidth().clip(shape)
-            .background(Brush.verticalGradient(listOf(shade(0x553A6EA8), shade(0xCC0A1630))))
-            .border(1.dp, Brush.linearGradient(listOf(Color(0x99FFFFFF), Color(0x11FFFFFF), Color(0x55FFFFFF))), shape)
-            .padding(start = 14.dp, end = 4.dp),
-        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(50))
+            .background(
+                if (lightMode) Color.White.copy(alpha = 0.78f)
+                else Color(0xCC11192A)
+            )
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 14.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text(line ?: device?.let { "🎧 $it" } ?: "♪", Modifier.weight(1f).padding(vertical = 8.dp), color = Ink,
-            fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        TextButton(onClick = { open(track.artist, track.artist + " musician") }, contentPadding = small) {
-            Text("Artist", color = Ink.copy(0.8f), fontSize = 12.sp)
-        }
-        TextButton(onClick = { open(track.album, track.album + " " + track.artist + " album") }, contentPadding = small) {
-            Text("Album", color = Ink.copy(0.8f), fontSize = 12.sp)
-        }
-    }
-    info?.let { text ->
-        androidx.compose.ui.window.Dialog(
-            onDismissRequest = { info = null },
-            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
-        ) {
-            Column(Modifier.fillMaxSize().background(shade(0xF20A142E)).systemBarsPadding().padding(22.dp)) {
-                TextButton(onClick = { info = null }) { Text("← Back", color = Ink) }
-                Text(title, color = Ink, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(14.dp))
-                Text(text, Modifier.verticalScroll(rememberScrollState()), color = Ink, fontSize = 16.sp, lineHeight = 25.sp)
-            }
-        }
+        Icon(Icons.Rounded.Lyrics, null, tint = accent, modifier = Modifier.size(13.dp))
+        Text(
+            text = line,
+            color = AureliaPalette.inkPrimary,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
     }
 }
 
 @Composable
 fun GerardDevSignature(modifier: Modifier = Modifier) {
     val shift by rememberInfiniteTransition(label = "sig").animateFloat(
-        0f, 600f, infiniteRepeatable(tween(3200, easing = LinearEasing), RepeatMode.Reverse), label = "shine"
+        0f, 600f,
+        infiniteRepeatable(tween(3400, easing = LinearEasing), RepeatMode.Reverse),
+        label = "shine"
     )
     Text(
-        "GerardDev", modifier.padding(8.dp),
+        text = "GerardDev",
+        modifier = modifier.padding(8.dp),
         style = TextStyle(
-            brush = Brush.linearGradient(listOf(Color(0xFF6EC6FF), Color.White, Color(0xFFB388FF)),
-                start = androidx.compose.ui.geometry.Offset(shift, 0f),
-                end = androidx.compose.ui.geometry.Offset(shift + 220f, 80f)),
-            fontSize = 26.sp, fontFamily = FontFamily.Cursive, fontWeight = FontWeight.Bold
+            brush = Brush.linearGradient(
+                listOf(Color(0xFF6EC6FF), Color.White, Color(0xFFB388FF)),
+                start = Offset(shift, 0f),
+                end = Offset(shift + 220f, 80f)
+            ),
+            fontSize = 26.sp,
+            fontFamily = FontFamily.Cursive,
+            fontWeight = FontWeight.Bold
         )
     )
 }

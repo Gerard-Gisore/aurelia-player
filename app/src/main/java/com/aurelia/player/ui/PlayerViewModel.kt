@@ -20,6 +20,7 @@ import com.aurelia.player.audio.AudioVisualizerEngine
 import com.aurelia.player.audio.AureliaPlaybackService
 import com.aurelia.player.data.*
 import com.aurelia.player.media.LyricLine
+import com.aurelia.player.media.LyricsCandidate
 import com.aurelia.player.media.LyricsService
 import com.aurelia.player.media.MediaStoreScanner
 import com.aurelia.player.widget.AureliaWidgetProvider
@@ -29,8 +30,30 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.pow
 import javax.inject.Inject
+
+data class TrackFileDetails(
+    val title: String,
+    val artist: String,
+    val album: String,
+    val albumArtist: String?,
+    val composer: String?,
+    val genre: String,
+    val year: Int,
+    val trackNumber: String?,
+    val bitrateKbps: Int?,
+    val sampleRateHz: Int?,
+    val mimeType: String,
+    val sizeBytes: Long,
+    val durationMs: Long,
+    val folder: String,
+    val playCount: Int,
+    val lastPlayedAt: Long,
+    val hasEmbeddedLyrics: Boolean,
+    val lyricsSource: String?
+)
 
 @HiltViewModel
 class PlayerViewModel @Inject constructor(
@@ -84,6 +107,21 @@ class PlayerViewModel @Inject constructor(
         }
     }.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
+    /** Unfiltered library tracks merged with latest live stats for Home/Album/Artist pages. */
+    val allTracks: StateFlow<List<Track>> = combine(
+        _rawTracks, statsDao.observeAll()
+    ) { raw, stats ->
+        val statMap = stats.associateBy { it.trackId }
+        raw.map { t ->
+            val st = statMap[t.id]
+            t.copy(
+                isFavorite = st?.isFavorite ?: false,
+                playCount = st?.playCount ?: 0,
+                lastPlayedAt = st?.lastPlayedAt ?: 0L
+            )
+        }
+    }.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+
     val playlists: StateFlow<List<PlaylistEntity>> =
         playlistDao.observeAll().stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
@@ -120,7 +158,7 @@ class PlayerViewModel @Inject constructor(
     private val _repeatMode = MutableStateFlow(Player.REPEAT_MODE_ALL)
     val repeatMode: StateFlow<Int> = _repeatMode
 
-    private val _adaptiveAccent = MutableStateFlow(Color(0xFF4CA8FF))
+    private val _adaptiveAccent = MutableStateFlow(Color(0xFF5DA9FF))
     val adaptiveAccent: StateFlow<Color> = _adaptiveAccent
 
     private val _lyricsLines = MutableStateFlow<List<LyricLine>>(emptyList())
@@ -132,11 +170,17 @@ class PlayerViewModel @Inject constructor(
     private val _lyricsLoading = MutableStateFlow(false)
     val lyricsLoading: StateFlow<Boolean> = _lyricsLoading
 
+    private val _lyricsSource = MutableStateFlow<String?>(null)
+    val lyricsSource: StateFlow<String?> = _lyricsSource
+
+    private val _lyricsOffsetMs = MutableStateFlow(0L)
+    val lyricsOffsetMs: StateFlow<Long> = _lyricsOffsetMs
+
     private val _aiMessages = MutableStateFlow(
         listOf(
             AiMessage(
                 isUser = false,
-                text = "Hey! I'm Aurelia AI DJ. Ask me anything about music in the world, get song/mood recommendations, or tap Auto-Organize to create smart genre & mood playlists from your phone."
+                text = "Welcome to Aurelia AI DJ. Ask about any song, mood, artist, or ideal EQ preset — or tap Auto-Organize to build smart playlists from your library."
             )
         )
     )
@@ -200,8 +244,16 @@ class PlayerViewModel @Inject constructor(
             controller = mc
             mc.repeatMode = _repeatMode.value
             mc.addListener(object : Player.Listener {
-                override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) { _shuffleEnabled.value = shuffleModeEnabled; WidgetState.shuffle = shuffleModeEnabled; AureliaWidgetProvider.updateAll(getApplication()) }
-                override fun onRepeatModeChanged(repeatMode: Int) { _repeatMode.value = repeatMode; WidgetState.repeat = repeatMode; AureliaWidgetProvider.updateAll(getApplication()) }
+                override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+                    _shuffleEnabled.value = shuffleModeEnabled
+                    WidgetState.shuffle = shuffleModeEnabled
+                    AureliaWidgetProvider.updateAll(getApplication())
+                }
+                override fun onRepeatModeChanged(repeatMode: Int) {
+                    _repeatMode.value = repeatMode
+                    WidgetState.repeat = repeatMode
+                    AureliaWidgetProvider.updateAll(getApplication())
+                }
                 override fun onIsPlayingChanged(playing: Boolean) {
                     _isPlaying.value = playing
                     WidgetState.isPlaying = playing
@@ -229,45 +281,32 @@ class PlayerViewModel @Inject constructor(
                         _durationMs.value = dur
                         applyPlaybackGain(mc, pos, dur)
 
-                        // Update widget + notification with live synced lyric line
+                        val adjPos = (pos - _lyricsOffsetMs.value).coerceAtLeast(0L)
                         val lines = _lyricsLines.value
                         if (lines.isNotEmpty()) {
-                            val active = lines.lastOrNull { pos >= it.timeMs }?.text.orEmpty()
+                            val active = lines.lastOrNull { adjPos >= it.timeMs }?.text.orEmpty()
                             if (active.isNotBlank() && active != lastSyncedLyric) {
                                 lastSyncedLyric = active
                                 WidgetState.lyricLine = active
-                                val at = lines.indexOfLast { pos >= it.timeMs }
+                                val at = lines.indexOfLast { adjPos >= it.timeMs }
                                 WidgetState.upNext = controller?.let { c ->
                                     if (c.hasNextMediaItem()) c.getMediaItemAt(c.nextMediaItemIndex).mediaMetadata.title?.toString() else null
                                 }
-                                WidgetState.lyricBlock = (at - 1..at + 2).mapNotNull { lines.getOrNull(it)?.let { l -> if (it == at) "▶ " + l.text else l.text } }.joinToString("\n")
+                                WidgetState.lyricBlock = (at - 1..at + 2).mapNotNull {
+                                    lines.getOrNull(it)?.let { l -> if (it == at) "▸ " + l.text else l.text }
+                                }.joinToString("\n")
                                 AureliaWidgetProvider.updateAll(app)
                                 pushLyricToNotification(mc, active)
                             }
                         }
                     }
                 }
-                delay(220)
+                delay(200)
             }
         }
     }
 
     private fun pushLyricToNotification(mc: MediaController, lyric: String) {
-        val current = _currentTrack.value ?: return
-        val idx = mc.currentMediaItemIndex
-        if (idx < 0 || idx >= mc.mediaItemCount) return
-        val updatedMeta = MediaMetadata.Builder()
-            .setTitle(current.title)
-            .setArtist("${current.artist} • $lyric")
-            .setAlbumTitle(current.album)
-            .setSubtitle(lyric)
-            .build()
-        val updatedItem = MediaItem.Builder()
-            .setMediaId(current.id.toString())
-            .setUri(Uri.parse(current.uri))
-            .setMediaMetadata(updatedMeta)
-            .build()
-        // Update playlist metadata gently only on widget/display (skip replace to avoid audio glitch!)
         WidgetState.lyricLine = lyric
     }
 
@@ -307,6 +346,7 @@ class PlayerViewModel @Inject constructor(
     private fun selectCurrentTrack(track: Track) {
         _currentTrack.value = track
         _durationMs.value = track.durationMs
+        _lyricsOffsetMs.value = 0L
         lastSyncedLyric = ""
         WidgetState.lyricBlock = ""
         WidgetState.title = track.title
@@ -330,21 +370,71 @@ class PlayerViewModel @Inject constructor(
             val retriever = MediaMetadataRetriever()
             try {
                 retriever.setDataSource(getApplication<Application>(), Uri.parse(track.uri))
-                val bytes = retriever.embeddedPicture ?: return@launch
+                val bytes = retriever.embeddedPicture ?: run {
+                    _adaptiveAccent.value = Color(0xFF5DA9FF)
+                    return@launch
+                }
                 val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return@launch
                 val palette = Palette.from(bmp).generate()
                 val dominant = palette.getVibrantColor(
                     palette.getLightVibrantColor(
-                        palette.getDominantColor(0xFF4CA8FF.toInt())
+                        palette.getDominantColor(0xFF5DA9FF.toInt())
                     )
                 )
                 _adaptiveAccent.value = Color(dominant)
             } catch (_: Throwable) {
-                _adaptiveAccent.value = Color(0xFF4CA8FF)
+                _adaptiveAccent.value = Color(0xFF5DA9FF)
             } finally {
                 runCatching { retriever.release() }
             }
         }
+    }
+
+    suspend fun extractFullMetadata(track: Track): TrackFileDetails = withContext(Dispatchers.IO) {
+        val retriever = MediaMetadataRetriever()
+        var albumArtist: String? = null
+        var composer: String? = null
+        var year = track.year
+        var genre = track.genre
+        var trackNo: String? = null
+        var bitrateKbps: Int? = null
+        var sampleRateHz: Int? = null
+        try {
+            retriever.setDataSource(getApplication<Application>(), Uri.parse(track.uri))
+            albumArtist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST)?.takeIf { it.isNotBlank() }
+            composer = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_COMPOSER)?.takeIf { it.isNotBlank() }
+            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_YEAR)?.toIntOrNull()?.let { if (it > 0) year = it }
+            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_GENRE)?.takeIf { it.isNotBlank() }?.let { genre = it }
+            trackNo = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER)?.takeIf { it.isNotBlank() }
+            bitrateKbps = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toIntOrNull()?.div(1000)
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                sampleRateHz = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_SAMPLERATE)?.toIntOrNull()
+            }
+        } catch (_: Throwable) {
+        } finally {
+            runCatching { retriever.release() }
+        }
+        val hasEmbedded = lyricsService.hasEmbeddedLyrics(track)
+        TrackFileDetails(
+            title = track.title,
+            artist = track.artist,
+            album = track.album,
+            albumArtist = albumArtist,
+            composer = composer,
+            genre = genre,
+            year = year,
+            trackNumber = trackNo,
+            bitrateKbps = bitrateKbps,
+            sampleRateHz = sampleRateHz,
+            mimeType = track.mimeType,
+            sizeBytes = track.sizeBytes,
+            durationMs = track.durationMs,
+            folder = track.folder,
+            playCount = track.playCount,
+            lastPlayedAt = track.lastPlayedAt,
+            hasEmbeddedLyrics = hasEmbedded,
+            lyricsSource = if (_currentTrack.value?.id == track.id) _lyricsSource.value else null
+        )
     }
 
     private val _sleepMinutes = MutableStateFlow(0)
@@ -364,24 +454,60 @@ class PlayerViewModel @Inject constructor(
 
     suspend fun about(query: String) = lyricsService.about(query)
 
-    fun loadLyricsFor(track: Track) {
+    fun adjustLyricsOffset(deltaMs: Long) {
+        _lyricsOffsetMs.value = (_lyricsOffsetMs.value + deltaMs).coerceIn(-15_000L, 15_000L)
+    }
+
+    fun resetLyricsOffset() { _lyricsOffsetMs.value = 0L }
+
+    suspend fun searchLyricsCandidates(artist: String, title: String): List<LyricsCandidate> =
+        lyricsService.searchCandidates(artist, title)
+
+    fun applyManualLyrics(track: Track, raw: String, source: String) {
+        viewModelScope.launch {
+            val prev = statsDao.get(track.id) ?: TrackStatsEntity(track.id)
+            statsDao.upsert(prev.copy(cachedLyrics = raw))
+            val parsed = lyricsService.parseLrc(raw)
+            if (parsed.isNotEmpty()) {
+                _lyricsLines.value = parsed
+                _plainLyrics.value = null
+            } else {
+                _lyricsLines.value = emptyList()
+                _plainLyrics.value = raw
+            }
+            _lyricsSource.value = source
+        }
+    }
+
+    fun loadLyricsFor(track: Track, forceRefresh: Boolean = false) {
         viewModelScope.launch {
             _lyricsLoading.value = true
             _lyricsLines.value = emptyList()
             _plainLyrics.value = null
-            val cached = statsDao.get(track.id)?.cachedLyrics
-            val raw = cached ?: lyricsService.fetchLyrics(track)?.also {
-                val prev = statsDao.get(track.id) ?: TrackStatsEntity(track.id)
-                statsDao.upsert(prev.copy(cachedLyrics = it))
+            _lyricsSource.value = null
+            val cached = if (forceRefresh) null else statsDao.get(track.id)?.cachedLyrics
+            val detailed = if (!cached.isNullOrBlank()) {
+                com.aurelia.player.media.LyricsResult(
+                    raw = cached,
+                    source = "Cached",
+                    isSynced = lyricsService.parseLrc(cached).isNotEmpty()
+                )
+            } else {
+                lyricsService.fetchLyricsDetailed(track)?.also {
+                    val prev = statsDao.get(track.id) ?: TrackStatsEntity(track.id)
+                    statsDao.upsert(prev.copy(cachedLyrics = it.raw))
+                }
             }
-            if (!raw.isNullOrBlank()) {
-                val parsed = lyricsService.parseLrc(raw)
+
+            if (detailed != null && detailed.raw.isNotBlank()) {
+                _lyricsSource.value = detailed.source
+                val parsed = lyricsService.parseLrc(detailed.raw)
                 if (parsed.isNotEmpty()) {
                     _lyricsLines.value = parsed
                     WidgetState.lyricLine = parsed.first().text
                 } else {
-                    _plainLyrics.value = raw
-                    WidgetState.lyricLine = raw.lines().firstOrNull { it.isNotBlank() } ?: "♪ Lyrics loaded"
+                    _plainLyrics.value = detailed.raw
+                    WidgetState.lyricLine = detailed.raw.lines().firstOrNull { it.isNotBlank() } ?: "♪ Lyrics loaded"
                 }
             } else {
                 WidgetState.lyricLine = "♪ Instrumental / no lyrics found"
@@ -414,6 +540,44 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun updateEq(eq: EqSettings) = dspController.applyEq(eq)
+
+    fun applyEqPreset(preset: EqPresetDef) {
+        val caps = dspCaps.value
+        val cur = eqSettings.value
+        val n = cur.bandsMb.size.coerceAtLeast(1)
+        val newBands = List(n) { i ->
+            val ratio = if (preset.ratios.isEmpty()) 0f else {
+                val mapped = (i.toFloat() / maxOf(1, n - 1)) * (preset.ratios.size - 1)
+                preset.ratios[mapped.toInt().coerceIn(0, preset.ratios.lastIndex)]
+            }
+            val scaled = if (ratio >= 0f) (ratio * caps.maxMb).toInt() else (-ratio * caps.minMb).toInt()
+            scaled.coerceIn(caps.minMb, caps.maxMb)
+        }
+        dspController.applyEq(
+            cur.copy(
+                enabled = true,
+                bandsMb = newBands,
+                presetName = preset.name,
+                bassBoostStrength = preset.bassBoost.coerceIn(0, 1000),
+                virtualizerStrength = preset.virtualizer.coerceIn(0, 1000),
+                preampMb = preset.preamp.coerceIn(0, 1200)
+            )
+        )
+    }
+
+    fun resetEq() {
+        val cur = eqSettings.value
+        dspController.applyEq(
+            cur.copy(
+                bandsMb = List(cur.bandsMb.size) { 0 },
+                presetName = "Flat",
+                bassBoostStrength = 0,
+                virtualizerStrength = 0,
+                preampMb = 0
+            )
+        )
+    }
+
     fun setCrossfadeSeconds(seconds: Int) {
         viewModelScope.launch { settingsStore.setCrossfadeSeconds(seconds) }
     }
@@ -494,9 +658,34 @@ class PlayerViewModel @Inject constructor(
         _queue.value = _queue.value.toMutableList().apply { add(at.coerceIn(0, size), track) }
     }
 
+    fun enqueueMultiple(tracksToAdd: List<Track>, next: Boolean = false) {
+        if (tracksToAdd.isEmpty()) return
+        val mc = controller ?: return
+        if (mc.mediaItemCount == 0) { playTrack(tracksToAdd.first(), tracksToAdd); return }
+        val at = if (next) mc.currentMediaItemIndex + 1 else mc.mediaItemCount
+        mc.addMediaItems(at, tracksToAdd.map(::toMediaItem))
+        _queue.value = _queue.value.toMutableList().apply { addAll(at.coerceIn(0, size), tracksToAdd) }
+    }
+
     fun addToPlaylist(pl: PlaylistEntity, track: Track) = viewModelScope.launch {
         val ids = pl.trackIdsCsv.split(",").filter { it.isNotBlank() }
         playlistDao.insert(pl.copy(trackIdsCsv = (ids + track.id.toString()).distinct().joinToString(",")))
+    }
+
+    fun addMultipleToPlaylist(pl: PlaylistEntity, tracksToAdd: List<Track>) = viewModelScope.launch {
+        val ids = pl.trackIdsCsv.split(",").filter { it.isNotBlank() }
+        val merged = (ids + tracksToAdd.map { it.id.toString() }).distinct().joinToString(",")
+        playlistDao.insert(pl.copy(trackIdsCsv = merged))
+    }
+
+    fun removeTrackFromPlaylist(pl: PlaylistEntity, trackId: Long) = viewModelScope.launch {
+        val ids = pl.trackIdsCsv.split(",").filter { it.isNotBlank() && it != trackId.toString() }
+        playlistDao.insert(pl.copy(trackIdsCsv = ids.joinToString(",")))
+    }
+
+    fun updatePlaylist(pl: PlaylistEntity, name: String, description: String) = viewModelScope.launch {
+        if (name.isBlank()) return@launch
+        playlistDao.insert(pl.copy(name = name.trim(), description = description.trim()))
     }
 
     fun createPlaylist(name: String, ids: List<Long> = emptyList(), category: String = "user", desc: String = "") {
@@ -509,6 +698,15 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun deletePlaylist(pl: PlaylistEntity) = viewModelScope.launch { playlistDao.delete(pl) }
+
+    fun clearAiHistory() {
+        _aiMessages.value = listOf(
+            AiMessage(
+                isUser = false,
+                text = "Conversation cleared. Ask me anything about music, your library, mood mixes, or EQ tuning."
+            )
+        )
+    }
 
     fun askAi(question: String) {
         if (question.isBlank() || _aiThinking.value) return
@@ -544,7 +742,7 @@ class PlayerViewModel @Inject constructor(
                 val summary = drafts.joinToString("\n") { "• ${it.name} (${it.trackIds.size} tracks)" }
                 _aiMessages.value = _aiMessages.value + AiMessage(
                     isUser = false,
-                    text = "Created ${drafts.size} smart playlists! Open Library → Playlists to play them:\n$summary"
+                    text = "Created ${drafts.size} smart playlists. Open Library → Playlists to explore them:\n$summary"
                 )
             } else {
                 _aiMessages.value = _aiMessages.value + AiMessage(

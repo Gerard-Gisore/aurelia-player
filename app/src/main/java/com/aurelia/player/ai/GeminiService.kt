@@ -260,7 +260,7 @@ class GeminiService @Inject constructor() {
                 val localDraft = buildLocalSmartPlaylists(tracks).firstOrNull()
                 if (localDraft != null) {
                     return@withContext AiReply(
-                        text = "Gemini is temporarily busy, so I built "${localDraft.name}" directly from your local library.",
+                        text = "Gemini is temporarily busy, so I built \"${localDraft.name}\" directly from your local library.",
                         recommendedIds = localDraft.trackIds,
                         suggestedPlaylistName = localDraft.name,
                         autoCreatePlaylist = localDraft

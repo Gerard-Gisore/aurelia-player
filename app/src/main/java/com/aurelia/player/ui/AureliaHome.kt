@@ -507,7 +507,7 @@ fun HomeScreen(
                             items(videoSongs, key = { "vid_${it.id}" }) { vid ->
                                 LiquidGlassPanel(
                                     modifier = Modifier.width(184.dp).clickable {
-                                        InternetMusicService.openVideoOnYouTube(context, vid.artist, vid.title)
+                                        InternetMusicService.openVideoOnYouTube(context, vid.artist, vid.title, vid.id)
                                     },
                                     cornerRadius = 20.dp,
                                     contentPadding = PaddingValues(10.dp),

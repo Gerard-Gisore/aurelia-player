@@ -1,0 +1,113 @@
+package com.aurelia.player.media
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.net.URL
+import java.net.URLEncoder
+
+data class RelatedAlbum(val id: Long, val title: String, val artist: String, val coverPath: String?)
+
+/** Everything saved here survives offline: artwork, artist photos, related artists and albums. */
+object ArtStore {
+    private fun dir(c: Context) = File(c.filesDir, "aurelia_art_cache").apply { mkdirs() }
+    private fun key(s: String) = s.lowercase().filter { it.isLetterOrDigit() }.take(60)
+    private fun primary(name: String) =
+        name.substringBefore(",").substringBefore(" feat").substringBefore(" ft.").trim()
+
+    fun trackArt(c: Context, uri: String): File = File(dir(c), "track_${uri.substringAfterLast('/')}.jpg")
+    fun artistFile(c: Context, name: String) = File(dir(c), "photo_${key(primary(name))}.jpg")
+
+    private fun getJson(url: String): JSONObject {
+        val con = URL(url).openConnection().apply { connectTimeout = 10_000; readTimeout = 15_000 }
+        return JSONObject(con.getInputStream().bufferedReader().use { it.readText() })
+    }
+
+    private fun save(url: String, file: File): String? = runCatching {
+        if (file.length() < 1024) {
+            val tmp = File(file.path + ".tmp")
+            URL(url).openStream().use { i -> tmp.outputStream().use { i.copyTo(it) } }
+            tmp.renameTo(file)
+        }
+        file.absolutePath
+    }.getOrNull()
+
+    /** Exact name match only; a fuzzy match is how unrelated artists crept in. */
+    private fun findArtist(name: String): JSONObject? {
+        val wanted = key(primary(name))
+        if (wanted.isEmpty()) return null
+        val data = getJson("https://api.deezer.com/search/artist?limit=10&q=" +
+            URLEncoder.encode(primary(name), "UTF-8")).optJSONArray("data") ?: return null
+        return (0 until data.length()).map { data.getJSONObject(it) }
+            .filter { key(it.optString("name")) == wanted }
+            .maxByOrNull { it.optLong("nb_fan") }
+    }
+
+    /** Blocking; call on Dispatchers.IO. */
+    fun artistPhoto(c: Context, name: String): File? {
+        val file = artistFile(c, name)
+        if (file.length() > 1024) return file
+        runCatching { findArtist(name)?.optString("picture_big")?.let { save(it, file) } }
+        return file.takeIf { it.length() > 1024 }
+    }
+
+    private fun prefs(c: Context) = c.getSharedPreferences("aurelia_related_v3", Context.MODE_PRIVATE)
+
+    /** Returns related artist names; fetches and stores photos the first time. Blocking. */
+    fun relatedArtists(c: Context, name: String, online: Boolean): List<String> {
+        val k = "rel_" + key(primary(name))
+        prefs(c).getString(k, null)?.let { raw ->
+            val a = JSONArray(raw)
+            return List(a.length()) { a.getString(it) }
+        }
+        if (!online) return emptyList()
+        return runCatching {
+            val id = findArtist(name)?.optLong("id") ?: return emptyList()
+            val data = getJson("https://api.deezer.com/artist/$id/related?limit=8").getJSONArray("data")
+            val names = (0 until data.length()).map { i ->
+                val o = data.getJSONObject(i)
+                save(o.optString("picture_big"), artistFile(c, o.getString("name")))
+                o.getString("name")
+            }
+            if (names.isNotEmpty()) prefs(c).edit().putString(k, JSONArray(names).toString()).apply()
+            names
+        }.getOrDefault(emptyList())
+    }
+
+    fun relatedAlbums(c: Context, name: String, online: Boolean): List<RelatedAlbum> {
+        val k = "alb_" + key(primary(name))
+        prefs(c).getString(k, null)?.let { raw ->
+            val a = JSONArray(raw)
+            return List(a.length()) { i ->
+                val o = a.getJSONObject(i)
+                RelatedAlbum(o.getLong("id"), o.getString("title"), o.getString("artist"),
+                    o.optString("cover").ifBlank { null })
+            }
+        }
+        if (!online) return emptyList()
+        val out = relatedArtists(c, name, true).take(5).flatMap { artist ->
+            runCatching {
+                val id = findArtist(artist)!!.getLong("id")
+                val d = getJson("https://api.deezer.com/artist/$id/albums?limit=2").getJSONArray("data")
+                (0 until d.length()).map { i ->
+                    val o = d.getJSONObject(i)
+                    val cover = save(o.optString("cover_big"), File(dir(c), "album_${o.getLong("id")}.jpg"))
+                    RelatedAlbum(o.getLong("id"), o.getString("title"), artist, cover)
+                }
+            }.getOrDefault(emptyList())
+        }
+        if (out.isNotEmpty()) prefs(c).edit().putString(k, JSONArray(out.map {
+            JSONObject().put("id", it.id).put("title", it.title).put("artist", it.artist).put("cover", it.coverPath.orEmpty())
+        }).toString()).apply()
+        return out
+    }
+
+    fun albumTracks(album: RelatedAlbum): List<OnlineTrackItem> = runCatching {
+        val d = getJson("https://api.deezer.com/album/${album.id}/tracks?limit=50").getJSONArray("data")
+        (0 until d.length()).map { i ->
+            val o = d.getJSONObject(i)
+            OnlineTrackItem("dz_${o.getLong("id")}", o.getString("title"), album.artist, album.title, album.coverPath)
+        }
+    }.getOrDefault(emptyList())
+}

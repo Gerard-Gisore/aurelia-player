@@ -22,8 +22,19 @@ class MainActivity : ComponentActivity() {
         viewModel.scanLibrary()
     }
 
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        intent.getStringExtra("open")?.let { com.aurelia.player.ui.openPlayerRequest = it }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        viewModel.refreshInternetSection(force = false)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) com.aurelia.player.ui.openPlayerRequest = intent.getStringExtra("open")
         enableEdgeToEdge()
 
         val perms = buildList {
@@ -32,6 +43,7 @@ class MainActivity : ComponentActivity() {
                 add(Manifest.permission.POST_NOTIFICATIONS)
             } else {
                 add(Manifest.permission.READ_EXTERNAL_STORAGE)
+                if (Build.VERSION.SDK_INT <= 28) add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
             }
             add(Manifest.permission.RECORD_AUDIO)
         }.toTypedArray()

@@ -282,6 +282,11 @@ fun AureliaNowPlaying(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+                var showRelated by remember { mutableStateOf(false) }
+                if (showRelated) RelatedSongsSheet(track.artist, track.title, viewModel) { showRelated = false }
+                LiquidGlassButton(onClick = { showRelated = true }, size = 40.dp) {
+                    Icon(Icons.Rounded.QueueMusic, "Related songs", tint = AureliaPalette.inkPrimary, modifier = Modifier.size(19.dp))
+                }
                 LiquidGlassButton(onClick = { openedSongInfo = track }, size = 40.dp) {
                     Icon(Icons.Rounded.Info, "Song info", tint = AureliaPalette.inkPrimary, modifier = Modifier.size(19.dp))
                 }

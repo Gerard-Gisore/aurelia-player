@@ -1,5 +1,10 @@
 package com.aurelia.player.ui
 
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
+import androidx.compose.runtime.SideEffect
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -144,11 +149,27 @@ fun AureliaRoot(viewModel: PlayerViewModel) {
     val dur by viewModel.durationMs.collectAsState()
 
     var showSplash by remember { mutableStateOf(true) }
-    var activeTab by remember { mutableStateOf(AppTab.HOME) }
+    var activeTab by rememberSaveable { mutableStateOf(AppTab.HOME) }
+    val tabState = rememberSaveableStateHolder()
+    val view = LocalView.current
+    SideEffect {
+        (view.context as? android.app.Activity)?.window?.let {
+            WindowCompat.getInsetsController(it, view).isAppearanceLightStatusBars = lightMode
+        }
+    }
     var showNowPlaying by remember { mutableStateOf(false) }
     var startWithLyrics by remember { mutableStateOf(false) }
     var showQueue by remember { mutableStateOf(false) }
     var requestedLibraryFilter by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(openPlayerRequest, currentTrack?.id) {
+        val where = openPlayerRequest
+        if (where != null && currentTrack != null) {
+            startWithLyrics = where == "lyrics"
+            showNowPlaying = true
+            openPlayerRequest = null
+        }
+    }
 
     LaunchedEffect(Unit) {
         delay(if (reducedMotion) 400 else 1050)
@@ -169,7 +190,7 @@ fun AureliaRoot(viewModel: PlayerViewModel) {
 
     CompositionLocalProvider(
         LocalGlassProfile provides profile,
-        LocalAdaptiveAccent provides accent,
+        LocalAdaptiveAccent provides readableAccent(accent),
         LocalReducedMotion provides reducedMotion,
         LocalGlassRefraction provides AureliaUiPrefs.glassRefraction
     ) {
@@ -183,6 +204,7 @@ fun AureliaRoot(viewModel: PlayerViewModel) {
                         transitionSpec = { fadeIn(tween(170)) togetherWith fadeOut(tween(120)) },
                         label = "tabSwitch"
                     ) { tab ->
+                        tabState.SaveableStateProvider(tab) {
                         when (tab) {
                             AppTab.HOME -> HomeScreen(
                                 viewModel = viewModel,
@@ -201,6 +223,7 @@ fun AureliaRoot(viewModel: PlayerViewModel) {
                             AppTab.EQ -> EqualizerScreen(viewModel)
                             AppTab.AI -> AiDjScreen(viewModel) { startWithLyrics = false; showNowPlaying = true }
                             AppTab.SETTINGS -> SettingsScreen(viewModel)
+                        }
                         }
                     }
                 }
@@ -486,10 +509,12 @@ private fun LibraryScreen(
     val context = LocalContext.current
     val accent = LocalAdaptiveAccent.current
 
-    var filter by remember { mutableStateOf("Songs") }
+    var filter by rememberSaveable { mutableStateOf("Songs") }
     var selectedIds by remember { mutableStateOf(emptySet<Long>()) }
     val selectionMode = selectedIds.isNotEmpty()
     var showCreatePlaylist by remember { mutableStateOf(false) }
+    var showDownloads by remember { mutableStateOf(false) }
+    if (showDownloads) DownloadsSheet(viewModel) { showDownloads = false }
 
     LaunchedEffect(requestedFilter) {
         requestedFilter?.let {
@@ -554,6 +579,9 @@ private fun LibraryScreen(
                             Icon(Icons.Rounded.Close, "Cancel", tint = AureliaPalette.inkPrimary, modifier = Modifier.size(17.dp))
                         }
                     } else {
+                        LiquidGlassCapsule(selected = false, onClick = { showDownloads = true }) {
+                            Text("Downloads", color = AureliaPalette.inkPrimary, fontSize = 11.5.sp)
+                        }
                         if (filter == "Playlists") {
                             LiquidGlassButton(onClick = { showCreatePlaylist = true }, size = 36.dp) {
                                 Icon(Icons.Rounded.Add, "New playlist", tint = AureliaPalette.inkPrimary, modifier = Modifier.size(19.dp))
@@ -1091,6 +1119,8 @@ private fun SettingsScreen(viewModel: PlayerViewModel) {
                 }
             }
         }
+
+        item { DownloadSettingsPanel(viewModel) }
 
         // Auto Metadata & Lyrics Sync (v3.4.0)
         item {

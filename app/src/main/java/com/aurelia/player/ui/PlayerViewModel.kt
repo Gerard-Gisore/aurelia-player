@@ -288,6 +288,7 @@ class PlayerViewModel @Inject constructor(
             }
         }
         connectMediaSession()
+        observeDownloads()
         startProgressTicker()
         refreshInternetSection(force = false)
     }
@@ -299,7 +300,10 @@ class PlayerViewModel @Inject constructor(
         future.addListener({
             val mc = runCatching { future.get() }.getOrNull() ?: return@addListener
             controller = mc
-            mc.repeatMode = _repeatMode.value
+            _repeatMode.value = mc.repeatMode
+            _shuffleEnabled.value = mc.shuffleModeEnabled
+            _isPlaying.value = mc.isPlaying
+            restoreNowPlaying()
             mc.addListener(object : Player.Listener {
                 override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
                     _shuffleEnabled.value = shuffleModeEnabled
@@ -326,6 +330,18 @@ class PlayerViewModel @Inject constructor(
         }, app.mainExecutor)
     }
 
+    /** Picks up whatever the playback service is already holding. */
+    private fun restoreNowPlaying() {
+        val mc = controller ?: return
+        if (_currentTrack.value != null || mc.mediaItemCount == 0) return
+        val byId = _rawTracks.value.associateBy { it.id }
+        _queue.value = (0 until mc.mediaItemCount).mapNotNull { byId[mc.getMediaItemAt(it).mediaId.toLongOrNull()] }
+        val track = byId[mc.currentMediaItem?.mediaId?.toLongOrNull()] ?: return
+        _positionMs.value = mc.currentPosition
+        _durationMs.value = track.durationMs
+        selectCurrentTrack(track)
+    }
+
     private fun startProgressTicker() {
         viewModelScope.launch {
             val app = getApplication<Application>()
@@ -339,23 +355,7 @@ class PlayerViewModel @Inject constructor(
                         applyPlaybackGain(mc, pos, dur)
 
                         val adjPos = (pos - _lyricsOffsetMs.value).coerceAtLeast(0L)
-                        val lines = _lyricsLines.value
-                        if (lines.isNotEmpty()) {
-                            val active = lines.lastOrNull { adjPos >= it.timeMs }?.text.orEmpty()
-                            if (active.isNotBlank() && active != lastSyncedLyric) {
-                                lastSyncedLyric = active
-                                WidgetState.lyricLine = active
-                                val at = lines.indexOfLast { adjPos >= it.timeMs }
-                                WidgetState.upNext = controller?.let { c ->
-                                    if (c.hasNextMediaItem()) c.getMediaItemAt(c.nextMediaItemIndex).mediaMetadata.title?.toString() else null
-                                }
-                                WidgetState.lyricBlock = (at - 1..at + 2).mapNotNull {
-                                    lines.getOrNull(it)?.let { l -> if (it == at) "▸ " + l.text else l.text }
-                                }.joinToString("\n")
-                                AureliaWidgetProvider.updateAll(app)
-                                pushLyricToNotification(mc, active)
-                            }
-                        }
+                        com.aurelia.player.widget.WidgetState.offsetMs = _lyricsOffsetMs.value
                     }
                 }
                 delay(200)
@@ -367,8 +367,42 @@ class PlayerViewModel @Inject constructor(
         WidgetState.lyricLine = lyric
     }
 
+    val downloadTasks = com.aurelia.player.media.YtDlpDownloadManager.tasks
+
+    /** Rescans after each download, then fetches art/metadata and lyrics for the new song. */
+    private fun observeDownloads() {
+        com.aurelia.player.media.YtDlpDownloadManager.warmUp(getApplication())
+        viewModelScope.launch {
+            com.aurelia.player.media.YtDlpDownloadManager.completed.collect { id ->
+                _rawTracks.value = scanner.scanTracks()
+                val track = _rawTracks.value.firstOrNull { it.id == id } ?: return@collect
+                enrichTrack(track)
+                launch {
+                    runCatching {
+                        lyricsService.fetchLyricsDetailed(track)?.let {
+                            val prev = statsDao.get(track.id) ?: TrackStatsEntity(track.id)
+                            statsDao.upsert(prev.copy(cachedLyrics = it.raw))
+                            lyricsService.saveLyricsSource(track.id, it.source)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private var enrichJob: kotlinx.coroutines.Job? = null
+
     fun scanLibrary() {
-        viewModelScope.launch { _rawTracks.value = scanner.scanTracks() }
+        viewModelScope.launch {
+            _rawTracks.value = scanner.scanTracks()
+            restoreNowPlaying()
+            if (enrichJob?.isActive != true && AureliaUiPrefs.autoEnrichEnabled && _isOnline.value) enrichJob = viewModelScope.launch {
+                _rawTracks.value.filter { it.id !in _enrichedMeta.value }.take(150).forEach { t ->
+                    metadataEnricher.enrichTrack(t)?.let { _enrichedMeta.value = _enrichedMeta.value + (t.id to it) }
+                    delay(350)
+                }
+            }
+        }
     }
 
     fun setSearchQuery(q: String) { _searchQuery.value = q }
@@ -523,28 +557,21 @@ class PlayerViewModel @Inject constructor(
 
     suspend fun about(query: String) = lyricsService.about(query)
 
-    suspend fun fetchRelatedArtists(artistName: String): List<RelatedArtistItem> {
-        val all = _rawTracks.value
-        val libArtists = all.map { it.artist }.toSet()
-        val remote = if (_isOnline.value) metadataEnricher.fetchRelatedArtists(artistName, libArtists) else emptyList()
-        if (remote.isNotEmpty()) return remote
-
-        // Offline-first fallback: match local library artists sharing genre or featured credits
-        val targetTracks = all.filter { it.artist.contains(artistName, ignoreCase = true) }
-        val targetGenres = targetTracks.map { it.genre }.filter { !MetadataEnricher.isGenericGenre(it) }.map { it.lowercase() }.toSet()
-        val cleanTarget = artistName.trim().lowercase()
-        val localRelated = all
-            .filter { !it.artist.equals(artistName, true) && !it.artist.lowercase().contains(cleanTarget) }
-            .groupBy { it.artist }
-            .entries
-            .sortedByDescending { (_, list) ->
-                val sameGenre = list.count { it.genre.lowercase() in targetGenres }
-                sameGenre * 10 + list.size
+    /** Only real related artists; saved ones are used offline. */
+    suspend fun fetchRelatedArtists(artistName: String): List<RelatedArtistItem> =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val app = getApplication<Application>()
+            val names = com.aurelia.player.media.ArtStore.relatedArtists(app, artistName, _isOnline.value)
+            val mine = _rawTracks.value.map { it.artist.lowercase() }.toSet()
+            viewModelScope.launch {
+                if (_isOnline.value) names.forEach { runCatching { lyricsService.about("$it musician") } }
+                com.aurelia.player.media.ArtStore.relatedAlbums(app, artistName, _isOnline.value)
             }
-            .take(8)
-            .map { (name, _) -> RelatedArtistItem(name = name, pictureUrl = null, inLibrary = true) }
-        return localRelated
-    }
+            names.map { n ->
+                val photo = com.aurelia.player.media.ArtStore.artistFile(app, n).takeIf { it.exists() }?.absolutePath
+                RelatedArtistItem(name = n, pictureUrl = photo, inLibrary = n.lowercase() in mine)
+            }
+        }
 
     fun enrichTrack(track: Track, force: Boolean = false) {
         viewModelScope.launch {
@@ -598,7 +625,9 @@ class PlayerViewModel @Inject constructor(
         internetMusicService.fetchPlaylistTracks(playlistId)
 
     suspend fun fetchExternalArtistProfile(artistName: String): ExternalArtistProfile =
-        internetMusicService.fetchExternalArtistProfile(artistName)
+        internetMusicService.fetchExternalArtistProfile(artistName).let {
+            if (_isOnline.value) it else it.copy(topSongs = emptyList())
+        }
 
     suspend fun fetchSimilarSongs(artist: String, title: String): List<OnlineTrackItem> {
         val all = _rawTracks.value
@@ -642,6 +671,8 @@ class PlayerViewModel @Inject constructor(
 
     fun translateCurrentLyrics(targetLang: String) {
         val track = _currentTrack.value ?: return
+        getApplication<Application>().getSharedPreferences("aurelia_translate_v1", 0).edit()
+            .putBoolean("on", targetLang != "off").apply()
         val srcLines = if (_lyricsLines.value.isNotEmpty()) {
             _lyricsLines.value.map { it.text }
         } else {
@@ -733,6 +764,9 @@ class PlayerViewModel @Inject constructor(
             }
             AureliaWidgetProvider.updateAll(getApplication())
             _lyricsLoading.value = false
+            _translatedLyrics.value = emptyList()
+            val tr = getApplication<Application>().getSharedPreferences("aurelia_translate_v1", 0)
+            if (tr.getBoolean("on", false)) translateCurrentLyrics(AureliaUiPrefs.lyricsTranslateLang)
         }
     }
 

@@ -1,9 +1,5 @@
 package com.aurelia.player.audio
 
-import com.aurelia.player.widget.WidgetState
-import com.aurelia.player.widget.AureliaWidgetProvider
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.cancel
 import android.app.PendingIntent
 import android.content.Intent
 import android.os.Bundle
@@ -37,7 +33,6 @@ class AureliaPlaybackService : MediaSessionService() {
 
     @Inject lateinit var dspController: AudioDspController
     @Inject lateinit var visualizerEngine: AudioVisualizerEngine
-    @Inject lateinit var lyricsService: com.aurelia.player.media.LyricsService
 
     @Inject lateinit var statsDao: com.aurelia.player.data.TrackStatsDao
     private val scope = kotlinx.coroutines.MainScope()
@@ -69,33 +64,6 @@ class AureliaPlaybackService : MediaSessionService() {
         dspController.attachToSession(player.audioSessionId)
         visualizerEngine.attach(player.audioSessionId)
 
-        PlaybackMemory.restoreEq(this, dspController)
-        PlaybackMemory.restore(this, player)
-        player.addListener(object : Player.Listener {
-            override fun onEvents(p: Player, events: Player.Events) {
-                if (events.containsAny(Player.EVENT_TIMELINE_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION))
-                    PlaybackMemory.saveQueue(this@AureliaPlaybackService, p)
-                else PlaybackMemory.savePosition(this@AureliaPlaybackService, p)
-                if (events.contains(Player.EVENT_IS_PLAYING_CHANGED) && p.isPlaying)
-                    dspController.applyEq(dspController.eqSettings.value)
-                publishWidget()
-            }
-        })
-        scope.launch {
-            dspController.eqSettings.collect { PlaybackMemory.saveEq(this@AureliaPlaybackService, dspController) }
-        }
-        scope.launch {
-            var ticks = 0
-            while (true) {
-                if (player.isPlaying) {
-                    publishLyric()
-                    if (++ticks % 10 == 0) PlaybackMemory.savePosition(this@AureliaPlaybackService, player)
-                }
-                kotlinx.coroutines.delay(500)
-            }
-        }
-        publishWidget()
-
         val openAppIntent = PendingIntent.getActivity(
             this,
             0,
@@ -114,96 +82,6 @@ class AureliaPlaybackService : MediaSessionService() {
 
     private fun button(name: String, icon: Int, cmd: SessionCommand) =
         CommandButton.Builder().setDisplayName(name).setIconResId(icon).setSessionCommand(cmd).build()
-
-    private var lyricsFor: String? = null
-    private var lines: List<Pair<Long, String>> = emptyList()
-    private var translated: List<String> = emptyList()
-    private var lastLine = -2
-
-    private fun publishWidget() {
-        val m = player.currentMediaItem ?: return
-        WidgetState.title = m.mediaMetadata.title?.toString().orEmpty()
-        WidgetState.artist = m.mediaMetadata.artist?.toString().orEmpty()
-        WidgetState.trackUri = m.localConfiguration?.uri?.toString()
-        WidgetState.isPlaying = player.isPlaying
-        WidgetState.shuffle = player.shuffleModeEnabled
-        WidgetState.repeat = player.repeatMode
-        if (m.mediaId != lyricsFor) loadWidgetLyrics(m.mediaId)
-        AureliaWidgetProvider.updateAll(this)
-    }
-
-    private fun loadWidgetLyrics(mediaId: String) {
-        lyricsFor = mediaId
-        lines = emptyList()
-        translated = emptyList()
-        lastLine = -2
-        WidgetState.lyricLine = "♪"
-        WidgetState.lyricBlock = ""
-        val id = mediaId.toLongOrNull() ?: return
-        scope.launch {
-            // The app fetches and caches lyrics; wait a little for that before giving up.
-            repeat(10) {
-                val raw = statsDao.get(id)?.cachedLyrics
-                if (lyricsFor != mediaId) return@launch
-                if (!raw.isNullOrBlank()) {
-                    lines = lyricsService.parseLrc(raw).map { it.timeMs to it.text }
-                    return@launch
-                }
-                kotlinx.coroutines.delay(1500)
-            }
-        }
-    }
-
-    private fun publishLyric() {
-        if (lines.isEmpty()) return
-        val at = lines.indexOfLast { player.currentPosition - WidgetState.offsetMs >= it.first }
-        val tr = getSharedPreferences("aurelia_translate_v1", MODE_PRIVATE)
-        if (translated.size != lines.size && tr.getBoolean("on", false)) {
-            val lang = getSharedPreferences("aurelia_ui_prefs_v33", MODE_PRIVATE).getString("lyrics_translate_lang", "en")
-            tr.getString("tr_${lyricsFor}_$lang", null)?.let { raw ->
-                val a = org.json.JSONArray(raw)
-                translated = List(a.length()) { a.optString(it) }
-            }
-        }
-        if (at < 0 || at == lastLine) return
-        lastLine = at
-        fun text(i: Int): String {
-            val extra = if (tr.getBoolean("on", false)) translated.getOrNull(i)?.takeIf { it.isNotBlank() } else null
-            return lines[i].second + (extra?.let { "\n   $it" } ?: "")
-        }
-        WidgetState.lyricLine = text(at)
-        WidgetState.lyricBlock = (at - 1..at + 1).filter { it in lines.indices }
-            .joinToString("\n") { (if (it == at) "▸ " else "") + text(it) }
-        AureliaWidgetProvider.updateAll(this)
-    }
-
-    private val tabCmd = SessionCommand("aurelia.TAB", Bundle.EMPTY)
-
-    private fun showTab(action: String) {
-        if (WidgetState.tab == action) {
-            WidgetState.tab = null
-            AureliaWidgetProvider.updateAll(this)
-            return
-        }
-        scope.launch {
-            val titles = if (action == AureliaWidgetProvider.TAB_QUEUE) {
-                (player.currentMediaItemIndex until minOf(player.mediaItemCount, player.currentMediaItemIndex + 5))
-                    .map { player.getMediaItemAt(it).mediaMetadata.title.toString() }
-            } else {
-                val stats = statsDao.observeAll().first()
-                val ids = if (action == AureliaWidgetProvider.TAB_FAV) stats.filter { it.isFavorite }.map { it.trackId }.take(5)
-                    else stats.filter { it.lastPlayedAt > 0 }.sortedByDescending { it.lastPlayedAt }.map { it.trackId }.take(5)
-                ids.mapNotNull { id ->
-                    val uri = android.content.ContentUris.withAppendedId(android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
-                    contentResolver.query(uri, arrayOf(android.provider.MediaStore.MediaColumns.TITLE), null, null, null)
-                        ?.use { if (it.moveToFirst()) it.getString(0) else null }
-                }
-            }
-            WidgetState.tab = action
-            WidgetState.tabText = titles.joinToString("\n") { "• $it" }.ifBlank { "Nothing here yet" }
-            AureliaWidgetProvider.updateAll(this@AureliaPlaybackService)
-        }
-    }
 
     private var favorites = emptySet<Long>()
     private var watching = false
@@ -243,7 +121,7 @@ class AureliaPlaybackService : MediaSessionService() {
         override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult =
             MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
-                    .add(favCmd).add(shuffleCmd).add(repeatCmd).add(tabCmd).build())
+                    .add(favCmd).add(shuffleCmd).add(repeatCmd).build())
                 .setCustomLayout(buttons())
                 .build()
 
@@ -261,7 +139,6 @@ class AureliaPlaybackService : MediaSessionService() {
                 }
                 shuffleCmd.customAction -> player.shuffleModeEnabled = !player.shuffleModeEnabled
                 repeatCmd.customAction -> player.repeatMode = (player.repeatMode + 2) % 3
-                tabCmd.customAction -> args.getString("tab")?.let(::showTab)
             }
             session.setCustomLayout(buttons())
             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
@@ -273,8 +150,6 @@ class AureliaPlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
-        PlaybackMemory.savePosition(this, player)
-        scope.cancel()
         visualizerEngine.release()
         dspController.release()
         mediaSession?.run {

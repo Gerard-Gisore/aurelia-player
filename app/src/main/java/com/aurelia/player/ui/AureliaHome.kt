@@ -25,6 +25,8 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
@@ -507,7 +509,7 @@ fun HomeScreen(
                             items(videoSongs, key = { "vid_${it.id}" }) { vid ->
                                 LiquidGlassPanel(
                                     modifier = Modifier.width(184.dp).clickable {
-                                        InternetMusicService.openVideoOnYouTube(context, vid.artist, vid.title, vid.id)
+                                        InternetMusicService.openVideoOnYouTube(context, vid.artist, vid.title)
                                     },
                                     cornerRadius = 20.dp,
                                     contentPadding = PaddingValues(10.dp),
@@ -557,6 +559,10 @@ fun HomeScreen(
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         QuickAccessTile(Icons.Rounded.Category, "Genres", "Browse", Modifier.weight(1f)) { onOpenLibraryTab("Genres") }
                         QuickAccessTile(Icons.Rounded.Folder, "Folders", "Browse", Modifier.weight(1f)) { onOpenLibraryTab("Folders") }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        QuickAccessTile(Icons.Rounded.CloudDownload, "Downloads", "yt-dlp", Modifier.weight(1f)) { showDownloadsSheet = true }
+                        QuickAccessTile(Icons.Rounded.BarChart, "Statistics", "Trends", Modifier.weight(1f)) { showStatsSheet = true }
                     }
                 }
             }

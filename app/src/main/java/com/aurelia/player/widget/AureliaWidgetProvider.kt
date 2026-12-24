@@ -1,13 +1,5 @@
 package com.aurelia.player.widget
 
-import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
-import androidx.media3.session.MediaController
-import androidx.media3.session.SessionCommand
-import androidx.media3.session.SessionToken
-import com.aurelia.player.audio.AureliaPlaybackService
-import com.aurelia.player.media.ArtStore
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
@@ -36,9 +28,7 @@ object WidgetState {
     var trackUri: String? = null
     var lastArtUri: String? = null
     var cachedArt: Bitmap? = null
-    var offsetMs: Long = 0
-    var tab: String? = null
-    var tabText: String = ""
+    var onAction: ((String) -> Unit)? = null
 }
 
 class AureliaWidgetProvider : AppWidgetProvider() {
@@ -53,31 +43,9 @@ class AureliaWidgetProvider : AppWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
-        val action = intent.action ?: return
-        if (action !in COMMANDS) return
-        // Goes through the media session, so it works even after the app was closed or killed.
-        val app = context.applicationContext
-        val pending = goAsync()
-        val token = SessionToken(app, ComponentName(app, AureliaPlaybackService::class.java))
-        val future = MediaController.Builder(app, token).buildAsync()
-        future.addListener({
-            runCatching {
-                val c = future.get()
-                when (action) {
-                    ACTION_PREV -> c.seekToPrevious()
-                    ACTION_NEXT -> c.seekToNext()
-                    ACTION_TOGGLE -> if (c.isPlaying) c.pause() else { c.prepare(); c.play() }
-                    ACTION_SHUFFLE -> c.shuffleModeEnabled = !c.shuffleModeEnabled
-                    ACTION_REPEAT -> c.repeatMode = (c.repeatMode + 2) % 3
-                    ACTION_FAV -> c.sendCustomCommand(SessionCommand("aurelia.FAVORITE", Bundle.EMPTY), Bundle.EMPTY)
-                    else -> c.sendCustomCommand(SessionCommand("aurelia.TAB", Bundle.EMPTY), Bundle().apply { putString("tab", action) })
-                }
-            }
-            Handler(Looper.getMainLooper()).postDelayed({
-                MediaController.releaseFuture(future)
-                pending.finish()
-            }, 2000)
-        }, app.mainExecutor)
+        when (intent.action) {
+            ACTION_PREV, ACTION_TOGGLE, ACTION_NEXT, ACTION_FAV, ACTION_SHUFFLE, ACTION_REPEAT -> WidgetState.onAction?.invoke(intent.action!!)
+        }
     }
 
     companion object {
@@ -87,19 +55,6 @@ class AureliaWidgetProvider : AppWidgetProvider() {
         const val ACTION_PREV = "com.aurelia.player.ACTION_WIDGET_PREV"
         const val ACTION_TOGGLE = "com.aurelia.player.ACTION_WIDGET_TOGGLE"
         const val ACTION_NEXT = "com.aurelia.player.ACTION_WIDGET_NEXT"
-
-        const val TAB_QUEUE = "com.aurelia.player.TAB_QUEUE"
-        const val TAB_FAV = "com.aurelia.player.TAB_FAV"
-        const val TAB_RECENT = "com.aurelia.player.TAB_RECENT"
-        private val COMMANDS = setOf(ACTION_PREV, ACTION_TOGGLE, ACTION_NEXT, ACTION_FAV, ACTION_SHUFFLE, ACTION_REPEAT,
-            TAB_QUEUE, TAB_FAV, TAB_RECENT)
-
-        private fun open(context: Context, where: String, code: Int) = PendingIntent.getActivity(
-            context, code,
-            Intent(context, MainActivity::class.java).putExtra("open", where)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
 
         fun updateAll(context: Context) {
             val mgr = AppWidgetManager.getInstance(context)
@@ -144,15 +99,27 @@ class AureliaWidgetProvider : AppWidgetProvider() {
                 R.id.widget_play_pause,
                 if (WidgetState.isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
             )
-            (loadArt(context, WidgetState.trackUri) ?: WidgetState.trackUri?.let {
-                BitmapFactory.decodeFile(ArtStore.trackArt(context, it).path)?.let { b -> Bitmap.createScaledBitmap(b, 180, 180, true) }
-            })?.let { views.setImageViewBitmap(R.id.widget_art, it) }
+            loadArt(context, WidgetState.trackUri)?.let { views.setImageViewBitmap(R.id.widget_art, it) }
 
-            val openIntent = PendingIntent.getActivity(
-                context, 0, Intent(context, MainActivity::class.java),
+            val openPlayerIntent = PendingIntent.getActivity(
+                context, 10,
+                Intent(context, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    putExtra("aurelia_target_screen", "player")
+                },
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            views.setOnClickPendingIntent(R.id.widget_root, openIntent)
+            val openLyricsIntent = PendingIntent.getActivity(
+                context, 11,
+                Intent(context, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    putExtra("aurelia_target_screen", "lyrics")
+                },
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            views.setOnClickPendingIntent(R.id.widget_root, openPlayerIntent)
+            views.setOnClickPendingIntent(R.id.widget_art, openPlayerIntent)
+            views.setOnClickPendingIntent(R.id.widget_lyric, openLyricsIntent)
             views.setOnClickPendingIntent(R.id.widget_prev, pendingBroadcast(context, ACTION_PREV, 1))
             views.setOnClickPendingIntent(R.id.widget_play_pause, pendingBroadcast(context, ACTION_TOGGLE, 2))
             views.setOnClickPendingIntent(R.id.widget_next, pendingBroadcast(context, ACTION_NEXT, 3))
@@ -171,13 +138,6 @@ class AureliaWidgetProvider : AppWidgetProvider() {
             views.setTextColor(R.id.widget_shuffle, if (WidgetState.shuffle) on else off)
             views.setTextColor(R.id.widget_repeat, if (WidgetState.repeat == 0) off else on)
             views.setTextViewText(R.id.widget_repeat, if (WidgetState.repeat == 1) "↻1" else "↻")
-
-            views.setOnClickPendingIntent(R.id.widget_art, open(context, "player", 11))
-            views.setOnClickPendingIntent(R.id.widget_lyric, open(context, "lyrics", 12))
-            views.setOnClickPendingIntent(R.id.widget_tab_queue, pendingBroadcast(context, TAB_QUEUE, 7))
-            views.setOnClickPendingIntent(R.id.widget_tab_fav, pendingBroadcast(context, TAB_FAV, 8))
-            views.setOnClickPendingIntent(R.id.widget_tab_recent, pendingBroadcast(context, TAB_RECENT, 9))
-            if (WidgetState.tab != null) views.setTextViewText(R.id.widget_lyric, WidgetState.tabText)
 
             manager.updateAppWidget(widgetId, views)
         }

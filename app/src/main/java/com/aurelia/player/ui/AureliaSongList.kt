@@ -256,7 +256,7 @@ fun SongListScreen(
         onDismissRequest = onClose,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
-        SheetBox(viewModel, onClose) {
+        Box(modifier = Modifier.fillMaxSize()) {
             DetailGlassBackdrop(albumTrack = list.firstOrNull(), preferAlbumArt = false)
             LazyColumn(
                 modifier = Modifier.fillMaxSize().systemBarsPadding(),
@@ -274,7 +274,7 @@ fun SongListScreen(
                                 Icon(
                                     if (showSearch) Icons.Rounded.Close else Icons.Rounded.Search,
                                     "Filter",
-                                    tint = if (showSearch) (if (lightMode) Color.White else Color(0xFF0A1A33)) else AureliaPalette.inkPrimary,
+                                    tint = if (showSearch) Color(0xFF0A1A33) else AureliaPalette.inkPrimary,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -463,7 +463,7 @@ fun OnlinePlaylistScreen(
         onDismissRequest = onClose,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
-        SheetBox(viewModel, onClose) {
+        Box(modifier = Modifier.fillMaxSize()) {
             DetailGlassBackdrop(remoteArtUrl = playlist.artworkUrl, preferAlbumArt = true)
             LazyColumn(
                 modifier = Modifier.fillMaxSize().systemBarsPadding(),
@@ -605,7 +605,7 @@ fun AlbumDetailScreen(
         onDismissRequest = onClose,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
-        SheetBox(viewModel, onClose) {
+        Box(modifier = Modifier.fillMaxSize()) {
             // Album cover used as the background inside the Album section!
             DetailGlassBackdrop(albumTrack = first, remoteArtUrl = remoteArt, preferAlbumArt = true)
             LazyColumn(
@@ -731,7 +731,6 @@ fun AlbumDetailScreen(
                         )
                     }
                 }
-                item { Spacer(Modifier.height(18.dp)); RelatedAlbumsRow(artistName, viewModel) }
                 item { Spacer(Modifier.height(36.dp)) }
             }
         }
@@ -773,7 +772,7 @@ fun ArtistDetailScreen(
         onDismissRequest = onClose,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
-        SheetBox(viewModel, onClose) {
+        Box(modifier = Modifier.fillMaxSize()) {
             DetailGlassBackdrop(
                 albumTrack = artistTracks.firstOrNull(),
                 remoteArtUrl = externalProfile?.pictureUrl,
@@ -966,12 +965,20 @@ fun ArtistDetailScreen(
                                     tier = GlassTier.SURFACE
                                 ) {
                                     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Box(
-                                            Modifier.size(72.dp).clip(CircleShape).background(accent.copy(alpha = 0.25f)),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text(rel.name.take(1).uppercase(), color = AureliaPalette.inkPrimary, fontWeight = FontWeight.Bold, fontSize = 22.sp)
-                                            ArtistPhoto(rel.name, Modifier.fillMaxSize())
+                                        if (!rel.pictureUrl.isNullOrBlank()) {
+                                            AsyncImage(
+                                                model = rel.pictureUrl,
+                                                contentDescription = rel.name,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.size(72.dp).clip(CircleShape)
+                                            )
+                                        } else {
+                                            Box(
+                                                Modifier.size(72.dp).clip(CircleShape).background(accent.copy(alpha = 0.25f)),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(rel.name.take(1).uppercase(), color = AureliaPalette.inkPrimary, fontWeight = FontWeight.Bold, fontSize = 22.sp)
+                                            }
                                         }
                                         Spacer(Modifier.height(8.dp))
                                         Text(rel.name, color = AureliaPalette.inkPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
@@ -986,15 +993,6 @@ fun ArtistDetailScreen(
                             }
                         }
                     }
-                }
-                item {
-                    val online by viewModel.isOnline.collectAsState()
-                    Spacer(Modifier.height(18.dp))
-                    if (!online) LiquidGlassPanel(modifier = Modifier.fillMaxWidth(), tier = GlassTier.SURFACE) {
-                        Text("Connect to the internet to view this artist's recommended top songs.", color = AureliaPalette.inkPrimary, fontSize = 13.sp)
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    RelatedAlbumsRow(artistName, viewModel)
                 }
                 item { Spacer(Modifier.height(36.dp)) }
             }
@@ -1018,16 +1016,20 @@ fun SongInfoSheet(
     val enrichedMap by viewModel.enrichedMeta.collectAsState()
     val enrichedForTrack = enrichedMap[track.id]
     var details by remember(track.id) { mutableStateOf<TrackFileDetails?>(null) }
+    var similarSongs by remember(track.id) { mutableStateOf<List<OnlineTrackItem>>(emptyList()) }
 
     LaunchedEffect(track.id, enrichedForTrack) {
         details = viewModel.extractFullMetadata(track)
+    }
+    LaunchedEffect(track.id) {
+        similarSongs = viewModel.fetchSimilarSongs(track.artist, track.title)
     }
 
     Dialog(
         onDismissRequest = onClose,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
-        SheetBox(viewModel, onClose) {
+        Box(modifier = Modifier.fillMaxSize()) {
             DetailGlassBackdrop(albumTrack = track, remoteArtUrl = enrichedForTrack?.artworkUrl, preferAlbumArt = true)
             Column(
                 modifier = Modifier
@@ -1106,6 +1108,25 @@ fun SongInfoSheet(
                     MetaRow("Play Count", "${track.playCount} plays")
                 }
 
+                if (similarSongs.isNotEmpty()) {
+                    Spacer(Modifier.height(18.dp))
+                    LiquidGlassSectionHeader("Similar Songs")
+                    Spacer(Modifier.height(8.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        similarSongs.forEach { sim ->
+                            val local = viewModel.findLocalMatch(sim.artist, sim.title)
+                            OnlineTrackGlassRow(
+                                item = sim,
+                                inLibrary = local != null,
+                                onClick = {
+                                    if (local != null) viewModel.playTrack(local, listOf(local))
+                                    else InternetMusicService.openInYtDlp(context, sim.artist, sim.title)
+                                }
+                            )
+                        }
+                    }
+                }
+
                 Spacer(Modifier.height(16.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     LiquidGlassCapsule(
@@ -1153,7 +1174,7 @@ fun AboutPage(name: String, query: String, viewModel: PlayerViewModel, onClose: 
         onDismissRequest = onClose,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
-        SheetBox(viewModel, onClose) {
+        Box(modifier = Modifier.fillMaxSize()) {
             DetailGlassBackdrop()
             Column(Modifier.fillMaxSize().systemBarsPadding().padding(18.dp)) {
                 SwipeGrabHandle(onClose)

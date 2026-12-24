@@ -52,13 +52,13 @@ object AureliaPalette {
         get() = if (lightMode) Color(0xFFE3EAF4) else Color(0xFF0D1424)
 
     val inkPrimary: Color
-        get() = if (lightMode) Color(0xFF0F172A) else Color(0xFFF7FAFF)
+        get() = if (lightMode) Color(0xFF0E1B2E) else Color(0xFFF7FAFF)
 
     val inkSecondary: Color
-        get() = if (lightMode) Color(0xFF1E293B) else Color(0xDDE4ECF9)
+        get() = if (lightMode) Color(0xFF3E4E66) else Color(0xB8E4ECF9)
 
     val inkTertiary: Color
-        get() = if (lightMode) Color(0xFF475569) else Color(0xB3CBD8EE)
+        get() = if (lightMode) Color(0xFF6B7B93) else Color(0x7ACBD8EE)
 
     val divider: Color
         get() = if (lightMode) Color(0x180E1B2E) else Color(0x1AFFFFFF)

@@ -114,7 +114,6 @@ internal fun TrackArt(
             tint = AureliaPalette.inkSecondary.copy(alpha = 0.6f),
             modifier = Modifier.size((size * 0.38f).dp)
         )
-        SavedCover(track.uri)
         AsyncImage(
             model = EmbeddedArtRequest(track.uri),
             contentDescription = track.album,
@@ -155,7 +154,6 @@ internal fun ResponsiveTrackArt(
             modifier = Modifier.fillMaxSize(0.38f)
         )
         if (track != null) {
-            SavedCover(track.uri)
             AsyncImage(
                 model = EmbeddedArtRequest(track.uri),
                 contentDescription = track.album,
@@ -201,7 +199,6 @@ fun ArtworkCollage(
                 Column(Modifier.fillMaxSize()) {
                     Row(Modifier.weight(1f).fillMaxWidth()) {
                         Box(Modifier.weight(1f).fillMaxHeight()) {
-                            SavedCover(uniqueAlbums[0].uri)
                             AsyncImage(
                                 model = EmbeddedArtRequest(uniqueAlbums[0].uri),
                                 contentDescription = null,
@@ -210,7 +207,6 @@ fun ArtworkCollage(
                             )
                         }
                         Box(Modifier.weight(1f).fillMaxHeight()) {
-                            SavedCover(uniqueAlbums[1].uri)
                             AsyncImage(
                                 model = EmbeddedArtRequest(uniqueAlbums[1].uri),
                                 contentDescription = null,
@@ -221,7 +217,6 @@ fun ArtworkCollage(
                     }
                     Row(Modifier.weight(1f).fillMaxWidth()) {
                         Box(Modifier.weight(1f).fillMaxHeight()) {
-                            SavedCover(uniqueAlbums[2].uri)
                             AsyncImage(
                                 model = EmbeddedArtRequest(uniqueAlbums[2].uri),
                                 contentDescription = null,
@@ -230,7 +225,6 @@ fun ArtworkCollage(
                             )
                         }
                         Box(Modifier.weight(1f).fillMaxHeight()) {
-                            SavedCover(uniqueAlbums[3].uri)
                             AsyncImage(
                                 model = EmbeddedArtRequest(uniqueAlbums[3].uri),
                                 contentDescription = null,
@@ -248,7 +242,6 @@ fun ArtworkCollage(
                     tint = AureliaPalette.inkSecondary.copy(alpha = 0.6f),
                     modifier = Modifier.fillMaxSize(0.4f)
                 )
-                SavedCover(uniqueAlbums.first().uri)
                 AsyncImage(
                     model = EmbeddedArtRequest(uniqueAlbums.first().uri),
                     contentDescription = null,
@@ -524,10 +517,7 @@ fun ArtistGridCard(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Box(Modifier.fillMaxWidth(0.82f)) {
-                ResponsiveTrackArt(track = sampleTrack, isCircular = true, modifier = Modifier.fillMaxWidth())
-                ArtistPhoto(artistName, Modifier.matchParentSize().clip(androidx.compose.foundation.shape.CircleShape))
-            }
+            ResponsiveTrackArt(track = sampleTrack, isCircular = true, modifier = Modifier.fillMaxWidth(0.82f))
             Spacer(Modifier.height(10.dp))
             Text(
                 text = artistName.ifBlank { "Unknown Artist" },
@@ -547,12 +537,4 @@ fun ArtistGridCard(
             )
         }
     }
-}
-
-/** Downloaded cover, drawn under the embedded one so it only shows when the file has none. */
-@Composable
-internal fun SavedCover(uri: String) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val file = com.aurelia.player.media.ArtStore.trackArt(context, uri)
-    if (file.exists()) AsyncImage(model = file, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
 }

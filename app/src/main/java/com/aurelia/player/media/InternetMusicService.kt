@@ -91,17 +91,7 @@ class InternetMusicService @Inject constructor(
         }.getOrNull()
     }
 
-    private suspend fun youTubeChart(playlist: String, cacheKey: String, force: Boolean): List<OnlineTrackItem> {
-        val cached = decodeTracks(internetPrefs.getString(cacheKey, "[]").orEmpty())
-        if (!isOnline() || (!force && cached.isNotEmpty() && isCacheFresh("${cacheKey}_ts"))) return cached
-        val fresh = YtDlpDownloadManager.chart(context, playlist)
-        if (fresh.isEmpty()) return cached
-        internetPrefs.edit().putString(cacheKey, encodeTracks(fresh)).putLong("${cacheKey}_ts", System.currentTimeMillis()).apply()
-        return fresh
-    }
-
     suspend fun fetchTrendingSongs(forceRefresh: Boolean = false): List<OnlineTrackItem> = withContext(Dispatchers.IO) {
-        youTubeChart("PL4fGSI1pDJn69On1f-8NAvX_CYlx7QyZc", "yt_videos", forceRefresh).let { if (it.isNotEmpty()) return@withContext it }
         if (!forceRefresh && (!isOnline() || isCacheFresh("trending_ts"))) {
             internetPrefs.getString("trending_songs", null)?.let { cached ->
                 val list = decodeTracks(cached)
@@ -138,7 +128,6 @@ class InternetMusicService @Inject constructor(
     }
 
     suspend fun fetchChartTracks(forceRefresh: Boolean = false): List<OnlineTrackItem> = withContext(Dispatchers.IO) {
-        youTubeChart("PL4fGSI1pDJn6O1LS0XSdF3RyO0Rq_LDeI", "yt_songs", forceRefresh).let { if (it.isNotEmpty()) return@withContext it }
         if (!forceRefresh && (!isOnline() || isCacheFresh("charts_ts"))) {
             internetPrefs.getString("chart_tracks", null)?.let { cached ->
                 val list = decodeTracks(cached)
@@ -330,30 +319,70 @@ class InternetMusicService @Inject constructor(
     suspend fun translateLyrics(trackId: Long, lines: List<String>, targetLang: String): List<String> = withContext(Dispatchers.IO) {
         if (lines.isEmpty() || targetLang.isBlank() || targetLang == "off") return@withContext emptyList()
         val key = "tr_${trackId}_$targetLang"
+        translatePrefs.getString(key, null)?.let { cached ->
+            val arr = runCatching { JSONArray(cached) }.getOrNull()
+            if (arr != null && arr.length() == lines.size) {
+                return@withContext List(arr.length()) { arr.optString(it) }
+            }
+        }
+        if (!isOnline()) return@withContext emptyList()
+
         val out = MutableList(lines.size) { "" }
-        translatePrefs.getString(key, null)?.let { raw ->
-            val a = runCatching { JSONArray(raw) }.getOrNull()
-            if (a != null && a.length() == lines.size) for (i in lines.indices) out[i] = a.optString(i)
-        }
-        fun missing() = lines.indices.filter { lines[it].isNotBlank() && out[it].isBlank() }
-        fun request(text: String): String? = runCatching {
-            val url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=$targetLang&dt=t&q=" +
-                URLEncoder.encode(text, "UTF-8")
-            client.newCall(Request.Builder().url(url).header("User-Agent", "Mozilla/5.0 (Android)").build()).execute().use { resp ->
-                if (!resp.isSuccessful) return@runCatching null
-                val chunks = JSONArray(resp.body?.string().orEmpty()).getJSONArray(0)
-                (0 until chunks.length()).joinToString("") { chunks.getJSONArray(it).optString(0) }
+        val chunkSize = 18
+        var start = 0
+        while (start < lines.size) {
+            val end = minOf(start + chunkSize, lines.size)
+            val slice = lines.subList(start, end)
+            val marker = " ||| "
+            val joined = slice.joinToString(marker) { it.ifBlank { " " } }
+            val q = URLEncoder.encode(joined, "UTF-8")
+            val url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=$targetLang&dt=t&q=$q"
+            val parts = runCatching {
+                val req = Request.Builder().url(url).header("User-Agent", "Mozilla/5.0 (Android)").build()
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@runCatching emptyList()
+                    val root = JSONArray(resp.body?.string().orEmpty())
+                    val chunks = root.optJSONArray(0) ?: return@runCatching emptyList()
+                    val sb = StringBuilder()
+                    for (i in 0 until chunks.length()) {
+                        sb.append(chunks.optJSONArray(i)?.optString(0).orEmpty())
+                    }
+                    sb.toString().split(Regex("\\s*\\|\\|\\|\\s*")).map { it.trim() }
+                }
+            }.getOrDefault(emptyList())
+
+            if (parts.size == slice.size) {
+                for (i in slice.indices) out[start + i] = parts[i]
+            } else {
+                // Fallback newline batch if delimiter was modified
+                val nlJoined = slice.joinToString("\n") { it.ifBlank { " " } }
+                val nlQ = URLEncoder.encode(nlJoined, "UTF-8")
+                val nlUrl = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=$targetLang&dt=t&q=$nlQ"
+                val nlParts = runCatching {
+                    val req = Request.Builder().url(nlUrl).header("User-Agent", "Mozilla/5.0 (Android)").build()
+                    client.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) return@runCatching emptyList()
+                        val root = JSONArray(resp.body?.string().orEmpty())
+                        val chunks = root.optJSONArray(0) ?: return@runCatching emptyList()
+                        val sb = StringBuilder()
+                        for (i in 0 until chunks.length()) {
+                            sb.append(chunks.optJSONArray(i)?.optString(0).orEmpty())
+                        }
+                        sb.toString().split("\n").map { it.trim() }
+                    }
+                }.getOrDefault(emptyList())
+                for (i in slice.indices) {
+                    out[start + i] = nlParts.getOrNull(i) ?: parts.getOrNull(i) ?: ""
+                }
             }
-        }.getOrNull()
-        if (isOnline() && missing().isNotEmpty()) {
-            missing().chunked(15).forEach { group ->
-                val parts = request(group.joinToString("\n") { lines[it] })?.trimEnd()?.split("\n")
-                if (parts != null && parts.size == group.size) group.forEachIndexed { n, i -> out[i] = parts[n].trim() }
-            }
-            missing().take(60).forEach { i -> request(lines[i])?.let { out[i] = it.trim() } }
-            if (out.any { it.isNotBlank() }) translatePrefs.edit().putString(key, JSONArray(out).toString()).apply()
+            start = end
         }
-        if (out.any { it.isNotBlank() }) out else emptyList()
+
+        if (out.any { it.isNotBlank() }) {
+            val arr = JSONArray().apply { out.forEach { put(it) } }
+            translatePrefs.edit().putString(key, arr.toString()).apply()
+        }
+        out
     }
 
     private fun parseDeezerTracks(arr: JSONArray): List<OnlineTrackItem> =
@@ -432,11 +461,13 @@ class InternetMusicService @Inject constructor(
     }.getOrDefault(emptyList())
 
     companion object {
-        /** Redirects a missing song to YouTube Music inside YTDLnis / Seal / NewPipe / Termux for original studio audio. */
+        /** Wired by AureliaRoot so missing songs download right inside Aurelia when native yt-dlp is enabled. */
+        var inAppDownloadHandler: ((artist: String, title: String) -> Unit)? = null
+
+        /** Downloads inside Aurelia (native yt-dlp) or falls back to YouTube Music in YTDLnis / Seal. */
         fun openInYtDlp(context: Context, artist: String, title: String) {
-            if (!DownloadPrefs(context).external) {
-                YtDlpDownloadManager.downloadSong(context, artist, title)
-                Toast.makeText(context, "Downloading \"$title\": see Library > Downloads", Toast.LENGTH_SHORT).show()
+            if (com.aurelia.player.ui.AureliaUiPrefs.dlUseInternalEngine && inAppDownloadHandler != null) {
+                inAppDownloadHandler?.invoke(artist, title)
                 return
             }
             val query = "$artist - $title".trim().removePrefix("- ").trim()
@@ -481,12 +512,7 @@ class InternetMusicService @Inject constructor(
         }
 
         /** Opens a hit song music video directly in YouTube. */
-        fun openVideoOnYouTube(context: Context, artist: String, title: String, id: String = "") {
-            if (id.startsWith("yt_")) {
-                val watch = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=${id.removePrefix("yt_")}"))
-                runCatching { context.startActivity(watch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                return
-            }
+        fun openVideoOnYouTube(context: Context, artist: String, title: String) {
             val query = "$artist $title official music video".trim()
             val encoded = URLEncoder.encode(query, "UTF-8")
             val ytIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=$encoded")).apply {

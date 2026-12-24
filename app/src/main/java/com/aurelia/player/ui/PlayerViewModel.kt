@@ -277,16 +277,6 @@ class PlayerViewModel @Inject constructor(
                     AureliaWidgetProvider.updateAll(getApplication())
                 }
         }
-        WidgetState.onAction = { action ->
-            when (action) {
-                AureliaWidgetProvider.ACTION_PREV -> previous()
-                AureliaWidgetProvider.ACTION_TOGGLE -> togglePlayPause()
-                AureliaWidgetProvider.ACTION_NEXT -> next()
-                AureliaWidgetProvider.ACTION_FAV -> _currentTrack.value?.let { toggleFavorite(it) }
-                AureliaWidgetProvider.ACTION_SHUFFLE -> toggleShuffle()
-                AureliaWidgetProvider.ACTION_REPEAT -> cycleRepeat()
-            }
-        }
         connectMediaSession()
         observeDownloads()
         startProgressTicker()

@@ -231,6 +231,20 @@ fun AureliaNowPlaying(
                 )
         )
 
+        var related by remember(track.id) { mutableStateOf<List<com.aurelia.player.media.OnlineTrackItem>>(emptyList()) }
+        val online by viewModel.isOnline.collectAsState()
+        val library by viewModel.allTracks.collectAsState()
+        LaunchedEffect(track.id, online) { related = viewModel.fetchSimilarSongs(track.artist, track.title) }
+        val similar = remember(track.id, library) {
+            library.filter { it.id != track.id && (it.artist == track.artist || (track.genre.isNotBlank() && it.genre == track.genre)) }
+                .shuffled().take(20)
+        }
+        androidx.compose.foundation.lazy.LazyColumn(
+            modifier = Modifier.fillMaxSize().swipeDownToClose(onClose),
+            userScrollEnabled = !showLyrics
+        ) {
+            item {
+                Box(Modifier.fillParentMaxHeight()) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -506,6 +520,40 @@ fun AureliaNowPlaying(
                 }
             }
             Spacer(Modifier.height(4.dp))
+        }
+                }
+            }
+            if (!showLyrics) {
+                item {
+                    Text("Related songs", color = AureliaPalette.inkPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(20.dp))
+                }
+                items(similar.size) { k ->
+                    val t = similar[k]
+                    Row(Modifier.fillMaxWidth().clickable { viewModel.playTrack(t, similar) }.padding(horizontal = 20.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        TrackArt(t, size = 46, corner = 12)
+                        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                            Text(t.title, color = AureliaPalette.inkPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            Text(t.artist, color = AureliaPalette.inkSecondary, fontSize = 12.sp, maxLines = 1)
+                        }
+                    }
+                }
+                items(related.size) { k ->
+                    val item = related[k]
+                    Box(Modifier.padding(horizontal = 14.dp, vertical = 3.dp)) {
+                        OnlineTrackGlassRow(item = item, inLibrary = viewModel.findLocalMatch(item.artist, item.title) != null, onClick = {
+                            val local = viewModel.findLocalMatch(item.artist, item.title)
+                            if (local != null) viewModel.playTrack(local, listOf(local))
+                            else com.aurelia.player.media.InternetMusicService.openInYtDlp(context, item.artist, item.title)
+                        })
+                    }
+                }
+                if (!online) item {
+                    Text("Connect to the internet for more related songs.", color = AureliaPalette.inkSecondary,
+                        fontSize = 12.sp, modifier = Modifier.padding(20.dp))
+                }
+            }
         }
     }
 }
@@ -1051,7 +1099,9 @@ fun AureliaQueue(viewModel: PlayerViewModel, onClose: () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0x99040A16))
+            .swipeDownToClose(onClose)
+            .clickable(remember { MutableInteractionSource() }, null) {}
+            .background(AureliaPalette.backgroundBase)
             .offset { IntOffset(0, smoothOffsetY.roundToInt().coerceAtLeast(0)) }
     ) {
         // Blurred album art atmospheric tint behind transparent glass
@@ -1124,6 +1174,7 @@ fun AureliaQueue(viewModel: PlayerViewModel, onClose: () -> Unit) {
                 }
             }
 
+            QueueSources(viewModel)
             LiquidGlassDivider()
             Spacer(Modifier.height(6.dp))
 
@@ -1134,7 +1185,10 @@ fun AureliaQueue(viewModel: PlayerViewModel, onClose: () -> Unit) {
                 fontSize = 11.sp
             )
 
+            val queueState = androidx.compose.foundation.lazy.rememberLazyListState(
+                initialFirstVisibleItemIndex = queue.indexOfFirst { it.id == current?.id }.coerceAtLeast(0))
             LazyColumn(
+                state = queueState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)

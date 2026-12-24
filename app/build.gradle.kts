@@ -14,11 +14,11 @@ android {
         applicationId = "com.aurelia.player"
         minSdk = 26
         targetSdk = 35
-        versionCode = 15
-        versionName = "3.7.0"
+        versionCode = 18
+        versionName = "3.9.0"
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
 
     buildTypes {
@@ -71,6 +71,10 @@ dependencies {
     implementation("androidx.media3:media3-extractor:1.4.1")
     implementation("androidx.media3:media3-common:1.4.1")
 
+    // In-app yt-dlp + FFmpeg
+    implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")
+    implementation("io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1")
+
     // Hilt DI
     implementation("com.google.dagger:hilt-android:2.52")
     ksp("com.google.dagger:hilt-compiler:2.52")
@@ -91,8 +95,4 @@ dependencies {
     // Coroutines & Networking
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
-
-    // Native in-app yt-dlp + FFmpeg (YouTube Music downloads)
-    implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")
-    implementation("io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1")
 }

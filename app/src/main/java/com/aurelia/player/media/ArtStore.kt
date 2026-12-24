@@ -7,6 +7,7 @@ import java.io.File
 import java.net.URL
 import java.net.URLEncoder
 
+data class OnlineMix(val title: String, val tracks: List<OnlineTrackItem>)
 data class RelatedAlbum(val id: Long, val title: String, val artist: String, val coverPath: String?)
 
 /** Everything saved here survives offline: artwork, artist photos, related artists and albums. */
@@ -102,6 +103,16 @@ object ArtStore {
         }).toString()).apply()
         return out
     }
+
+    fun topTracks(name: String): List<OnlineTrackItem> = runCatching {
+        val id = findArtist(name)!!.getLong("id")
+        val d = getJson("https://api.deezer.com/artist/$id/top?limit=8").getJSONArray("data")
+        (0 until d.length()).map { i ->
+            val o = d.getJSONObject(i)
+            OnlineTrackItem("dz_${o.getLong("id")}", o.getString("title"), o.getJSONObject("artist").getString("name"),
+                artworkUrl = o.optJSONObject("album")?.optString("cover_big"))
+        }
+    }.getOrDefault(emptyList())
 
     fun albumTracks(album: RelatedAlbum): List<OnlineTrackItem> = runCatching {
         val d = getJson("https://api.deezer.com/album/${album.id}/tracks?limit=50").getJSONArray("data")

@@ -1,5 +1,11 @@
 package com.aurelia.player.ui
 
+import kotlinx.coroutines.flow.first
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
+import androidx.compose.runtime.SideEffect
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -130,11 +136,6 @@ enum class AppTab(val label: String) {
     SETTINGS("Settings")
 }
 
-var showDownloadsSheet by mutableStateOf(false)
-var showStatsSheet by mutableStateOf(false)
-var pendingOpenLyrics by mutableStateOf(false)
-var pendingOpenPlayer by mutableStateOf(false)
-
 @Composable
 fun AureliaRoot(viewModel: PlayerViewModel) {
     val context = LocalContext.current
@@ -149,46 +150,47 @@ fun AureliaRoot(viewModel: PlayerViewModel) {
     val dur by viewModel.durationMs.collectAsState()
 
     var showSplash by remember { mutableStateOf(true) }
-    var activeTab by remember { mutableStateOf(AppTab.HOME) }
+    var activeTab by rememberSaveable { mutableStateOf(AppTab.HOME) }
+    val tabState = rememberSaveableStateHolder()
+    val view = LocalView.current
+    SideEffect {
+        (view.context as? android.app.Activity)?.window?.let {
+            WindowCompat.getInsetsController(it, view).isAppearanceLightStatusBars = lightMode
+        }
+    }
     var showNowPlaying by remember { mutableStateOf(false) }
     var startWithLyrics by remember { mutableStateOf(false) }
     var showQueue by remember { mutableStateOf(false) }
     var requestedLibraryFilter by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(openPlayerRequest, currentTrack?.id) {
+        val where = openPlayerRequest
+        if (where == "recs") { activeTab = AppTab.HOME; openPlayerRequest = null }
+        else if (where == "added") {
+            viewModel.showRecentlyAdded(); requestedLibraryFilter = "Songs"; activeTab = AppTab.LIBRARY; openPlayerRequest = null
+        } else if (where == "afternoon") {
+            viewModel.allTracks.first { it.isNotEmpty() }
+            openPlayerRequest = "player"
+            viewModel.playAfternoonMix()
+        } else if (where != null && currentTrack != null) {
+            startWithLyrics = where == "lyrics"
+            showNowPlaying = true
+            openPlayerRequest = null
+        }
+    }
 
     LaunchedEffect(Unit) {
         delay(if (reducedMotion) 400 else 1050)
         showSplash = false
     }
 
-    LaunchedEffect(Unit) {
-        com.aurelia.player.media.InternetMusicService.inAppDownloadHandler = { artist, title ->
-            viewModel.downloadSongInApp(artist, title)
-            showDownloadsSheet = true
-        }
-    }
-    LaunchedEffect(pendingOpenPlayer, pendingOpenLyrics) {
-        if (pendingOpenLyrics) {
-            startWithLyrics = true
-            showNowPlaying = true
-            pendingOpenLyrics = false
-        } else if (pendingOpenPlayer) {
-            startWithLyrics = false
-            showNowPlaying = true
-            pendingOpenPlayer = false
-        }
-    }
     TrackMenu(viewModel)
 
-    BackHandler(enabled = !showQueue && !showNowPlaying && !showDownloadsSheet && !showStatsSheet && activeTab != AppTab.HOME) {
+    BackHandler(enabled = !showQueue && !showNowPlaying && activeTab != AppTab.HOME) {
         activeTab = AppTab.HOME
     }
-    BackHandler(enabled = showDownloadsSheet || showStatsSheet || showQueue || showNowPlaying) {
-        when {
-            showDownloadsSheet -> showDownloadsSheet = false
-            showStatsSheet -> showStatsSheet = false
-            showQueue -> showQueue = false
-            else -> { showNowPlaying = false; startWithLyrics = false }
-        }
+    BackHandler(enabled = showQueue || showNowPlaying) {
+        if (showQueue) showQueue = false else { showNowPlaying = false; startWithLyrics = false }
     }
 
     val density = LocalDensity.current
@@ -196,7 +198,7 @@ fun AureliaRoot(viewModel: PlayerViewModel) {
 
     CompositionLocalProvider(
         LocalGlassProfile provides profile,
-        LocalAdaptiveAccent provides accent,
+        LocalAdaptiveAccent provides readableAccent(accent),
         LocalReducedMotion provides reducedMotion,
         LocalGlassRefraction provides AureliaUiPrefs.glassRefraction
     ) {
@@ -210,6 +212,7 @@ fun AureliaRoot(viewModel: PlayerViewModel) {
                         transitionSpec = { fadeIn(tween(170)) togetherWith fadeOut(tween(120)) },
                         label = "tabSwitch"
                     ) { tab ->
+                        tabState.SaveableStateProvider(tab) {
                         when (tab) {
                             AppTab.HOME -> HomeScreen(
                                 viewModel = viewModel,
@@ -228,6 +231,7 @@ fun AureliaRoot(viewModel: PlayerViewModel) {
                             AppTab.EQ -> EqualizerScreen(viewModel)
                             AppTab.AI -> AiDjScreen(viewModel) { startWithLyrics = false; showNowPlaying = true }
                             AppTab.SETTINGS -> SettingsScreen(viewModel)
+                        }
                         }
                     }
                 }
@@ -309,32 +313,9 @@ fun AureliaRoot(viewModel: PlayerViewModel) {
             ) {
                 AureliaQueue(viewModel = viewModel, onClose = { showQueue = false })
             }
+            if (sleepSheetRequest) SleepTimerSheet(viewModel) { sleepSheetRequest = false }
+            SplashOverlay()
 
-            // In-App YouTube Music Downloads (yt-dlp)
-            AnimatedVisibility(
-                visible = showDownloadsSheet,
-                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(tween(200)),
-                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(tween(160))
-            ) {
-                AureliaDownloadsSheet(viewModel = viewModel, onClose = { showDownloadsSheet = false })
-            }
-
-            // Listening Statistics
-            AnimatedVisibility(
-                visible = showStatsSheet,
-                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(tween(200)),
-                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(tween(160))
-            ) {
-                AureliaStatsSheet(viewModel = viewModel, onClose = { showStatsSheet = false })
-            }
-
-            // Refined Liquid Glass Splash
-            AnimatedVisibility(
-                visible = showSplash,
-                exit = fadeOut(tween(380))
-            ) {
-                GlassSplashOverlay(accent = accent)
-            }
         }
     }
 }
@@ -531,10 +512,12 @@ private fun LibraryScreen(
     val context = LocalContext.current
     val accent = LocalAdaptiveAccent.current
 
-    var filter by remember { mutableStateOf("Songs") }
+    var filter by rememberSaveable { mutableStateOf("Songs") }
     var selectedIds by remember { mutableStateOf(emptySet<Long>()) }
     val selectionMode = selectedIds.isNotEmpty()
     var showCreatePlaylist by remember { mutableStateOf(false) }
+    var showDownloads by remember { mutableStateOf(false) }
+    if (showDownloads) DownloadsSheet(viewModel) { showDownloads = false }
 
     LaunchedEffect(requestedFilter) {
         requestedFilter?.let {
@@ -599,6 +582,9 @@ private fun LibraryScreen(
                             Icon(Icons.Rounded.Close, "Cancel", tint = AureliaPalette.inkPrimary, modifier = Modifier.size(17.dp))
                         }
                     } else {
+                        LiquidGlassCapsule(selected = false, onClick = { showDownloads = true }) {
+                            Text("Downloads", color = AureliaPalette.inkPrimary, fontSize = 11.5.sp)
+                        }
                         if (filter == "Playlists") {
                             LiquidGlassButton(onClick = { showCreatePlaylist = true }, size = 36.dp) {
                                 Icon(Icons.Rounded.Add, "New playlist", tint = AureliaPalette.inkPrimary, modifier = Modifier.size(19.dp))
@@ -1136,6 +1122,15 @@ private fun SettingsScreen(viewModel: PlayerViewModel) {
                 }
             }
         }
+
+        item {
+            OutlinedTextField(
+                value = AureliaUiPrefs.userName,
+                onValueChange = { AureliaUiPrefs.userName = it.take(30); AureliaUiPrefs.persist(context) },
+                label = { Text("Your name (used by the app and AI DJ)") }, singleLine = true, modifier = Modifier.fillMaxWidth()
+            )
+        }
+        item { DownloadSettingsPanel(viewModel) }
 
         // Auto Metadata & Lyrics Sync (v3.4.0)
         item {

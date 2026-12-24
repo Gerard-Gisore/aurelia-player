@@ -123,7 +123,7 @@ class GeminiService @Inject constructor() {
                     put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", userPrompt)))))
                     val cfg = JSONObject()
                         .put("temperature", 0.72)
-                        .put("maxOutputTokens", if (useJsonMode) 4096 else 1800)
+                        .put("maxOutputTokens", 16384)
                     if (useJsonMode && !enableSearch) {
                         cfg.put("responseMimeType", "application/json")
                     }
@@ -222,7 +222,7 @@ class GeminiService @Inject constructor() {
         val wantsPlaylist = qLow.contains("playlist") || qLow.contains("create") || qLow.contains("build a") ||
             qLow.contains("make me a mix") || qLow.contains("make a mix")
 
-        val catalog = tracks.take(180).joinToString("\n") {
+        val catalog = tracks.take(700).joinToString("\n") {
             "${it.id}|${it.title}|${it.artist}|${it.genre}"
         }
 
@@ -230,10 +230,13 @@ class GeminiService @Inject constructor() {
             You are Aurelia AI DJ, a live music curator and audio expert inside an Android music player.
             Today's date: ${currentDateStr()}.
             Local time mood: ${currentTimeMood()}.
+            The listener's name (address them by it when natural): ${com.aurelia.player.ui.AureliaUiPrefs.userName.ifBlank { "not given" }}.
             Rules:
             - When the user asks for CURRENT / GLOBAL / TRENDING hits or songs OUTSIDE their library, use Google Search if available and recommend AT LEAST 6 fresh, current tracks that are NOT already in their local library list below. Double-check titles and artists against the user's library before answering.
             - When the user asks to CREATE, BUILD, or MAKE a playlist from their library, ALWAYS include "createPlaylist" with real numeric IDs from the provided library list.
             - When recommending songs the user already owns, put their exact numeric IDs in "recommendedIds".
+            - The "reply" string must be complete on its own: when you announce songs, write every one of them inside it as a numbered "Title - Artist" list.
+            - For a playlist, include EVERY library track that fits, not a sample. Also set "matchGenres" and "matchArtists" inside createPlaylist when whole genres or artists belong.
             - Return strictly JSON:
             {"reply":"...","recommendedIds":[123,456],"suggestedPlaylistName":"Optional Name","createPlaylist":{"name":"Playlist Name","description":"Short vibe description","trackIds":[123,456]}}
             (Set "createPlaylist" to null if the user did not ask to create/build a playlist.)
@@ -241,7 +244,7 @@ class GeminiService @Inject constructor() {
 
         val userPrompt = """
             Now playing: ${currentTrack?.let { "\"${it.title}\" by ${it.artist} (${it.album}, ${it.genre})" } ?: "None"}
-            User's local library (${tracks.size} tracks, compact id|title|artist|genre, showing up to 180):
+            User's local library (${tracks.size} tracks, compact id|title|artist|genre, showing up to 700):
             $catalog
 
             User request: $question
@@ -296,6 +299,7 @@ class GeminiService @Inject constructor() {
                             if (validIds.contains(id)) cpIds.add(id)
                         }
                     }
+                    cpIds.addAll(matching(cp, tracks).filterNot { it in cpIds })
                     if (cpIds.isNotEmpty()) {
                         draft = SmartPlaylistDraft(
                             name = cp.optString("name", obj.optString("suggestedPlaylistName", "AI Mix")),
@@ -325,6 +329,15 @@ class GeminiService @Inject constructor() {
         AiReply(text = raw.replace("**", "").trim())
     }
 
+    /** Expands the model's genre/artist criteria so playlists hold every matching song. */
+    private fun matching(o: JSONObject, tracks: List<Track>): List<Long> {
+        fun set(k: String) = o.optJSONArray(k)?.let { a -> (0 until a.length()).map { a.optString(it).trim().lowercase() } }
+            ?.filter { it.isNotBlank() }?.toSet().orEmpty()
+        val genres = set("matchGenres")
+        val artists = set("matchArtists")
+        return tracks.filter { it.genre.lowercase() in genres || it.artist.lowercase() in artists }.map { it.id }
+    }
+
     suspend fun autoOrganizePlaylists(
         apiKey: String,
         model: String,
@@ -332,12 +345,13 @@ class GeminiService @Inject constructor() {
     ): Result<List<SmartPlaylistDraft>> = withContext(Dispatchers.IO) {
         if (tracks.isEmpty()) return@withContext Result.failure(Exception("Your library is empty."))
         // Compact catalog capped at 80 tracks to avoid mobile network timeouts
-        val catalog = tracks.take(160).joinToString("\n") {
+        val catalog = tracks.take(700).joinToString("\n") {
             "${it.id}|${it.title}|${it.artist}|${it.genre}"
         }
         val systemPrompt = """
             Organize the user's library into 4 cohesive playlists by genre & mood (include ${currentTimeMood()}).
-            ONLY use exact numeric track IDs from the provided list.
+            ONLY use exact numeric track IDs from the provided list. Include EVERY track that fits each playlist, not a sample.
+            For each playlist you may add "matchGenres":[] and "matchArtists":[] listing whole genres or artists that belong.
             Return strictly JSON:
             {"playlists":[{"name":"...","description":"...","category":"ai","trackIds":[1,2,3]}]}
         """.trimIndent()
@@ -363,12 +377,13 @@ class GeminiService @Inject constructor() {
             val out = mutableListOf<SmartPlaylistDraft>()
             for (i in 0 until arr.length()) {
                 val item = arr.getJSONObject(i)
-                val idsArr = item.optJSONArray("trackIds") ?: continue
+                val idsArr = item.optJSONArray("trackIds") ?: JSONArray()
                 val ids = mutableListOf<Long>()
                 for (j in 0 until idsArr.length()) {
                     val id = idsArr.optLong(j)
                     if (validIds.contains(id)) ids.add(id)
                 }
+                ids.addAll(matching(item, tracks).filterNot { it in ids })
                 if (ids.isNotEmpty()) {
                     out.add(
                         SmartPlaylistDraft(

@@ -83,22 +83,7 @@ object AureliaUiPrefs {
     var autoEnrichEnabled by mutableStateOf(true)
     var spotifyWebConnected by mutableStateOf(false)
     var lyricsTranslateLang by mutableStateOf("en")
-
-    // v3.7.0 Personalization & In-App yt-dlp Downloads
-    var userDisplayName by mutableStateOf("")
-    var aiDisplayName by mutableStateOf("Aurelia AI")
-    var dlFormat by mutableStateOf("ORIGINAL")
-    var dlFolderName by mutableStateOf("Aurelia")
-    var dlEmbedMeta by mutableStateOf(true)
-    var dlEmbedThumb by mutableStateOf(true)
-    var dlUseInternalEngine by mutableStateOf(true)
-    var dlCustomArgs by mutableStateOf("")
-    var dlCookiesPath by mutableStateOf<String?>(null)
-
-    fun reload(context: Context) {
-        loaded = false
-        ensureLoaded(context)
-    }
+    var userName by mutableStateOf("")
 
     fun ensureLoaded(context: Context) {
         if (loaded) return
@@ -128,16 +113,8 @@ object AureliaUiPrefs {
         ytMusicHelperEnabled = p.getBoolean("yt_music_helper", false)
         autoEnrichEnabled = p.getBoolean("auto_enrich", true)
         spotifyWebConnected = p.getBoolean("spotify_web_connected", false)
+        userName = p.getString("user_name", "").orEmpty()
         lyricsTranslateLang = p.getString("lyrics_translate_lang", "en").orEmpty().ifBlank { "en" }
-        userDisplayName = p.getString("user_display_name", "").orEmpty()
-        aiDisplayName = p.getString("ai_display_name", "Aurelia AI").orEmpty().ifBlank { "Aurelia AI" }
-        dlFormat = p.getString("dl_format", "ORIGINAL").orEmpty().ifBlank { "ORIGINAL" }
-        dlFolderName = p.getString("dl_folder_name", "Aurelia").orEmpty().ifBlank { "Aurelia" }
-        dlEmbedMeta = p.getBoolean("dl_embed_meta", true)
-        dlEmbedThumb = p.getBoolean("dl_embed_thumb", true)
-        dlUseInternalEngine = p.getBoolean("dl_use_internal", true)
-        dlCustomArgs = p.getString("dl_custom_args", "").orEmpty()
-        dlCookiesPath = p.getString("dl_cookies_path", null)?.takeIf { it.isNotBlank() }
     }
 
     fun persist(context: Context) {
@@ -161,15 +138,7 @@ object AureliaUiPrefs {
             .putBoolean("auto_enrich", autoEnrichEnabled)
             .putBoolean("spotify_web_connected", spotifyWebConnected)
             .putString("lyrics_translate_lang", lyricsTranslateLang)
-            .putString("user_display_name", userDisplayName.trim())
-            .putString("ai_display_name", aiDisplayName.trim().ifBlank { "Aurelia AI" })
-            .putString("dl_format", dlFormat)
-            .putString("dl_folder_name", dlFolderName.trim().ifBlank { "Aurelia" })
-            .putBoolean("dl_embed_meta", dlEmbedMeta)
-            .putBoolean("dl_embed_thumb", dlEmbedThumb)
-            .putBoolean("dl_use_internal", dlUseInternalEngine)
-            .putString("dl_custom_args", dlCustomArgs.trim())
-            .putString("dl_cookies_path", dlCookiesPath)
+            .putString("user_name", userName.trim())
             .apply()
     }
 

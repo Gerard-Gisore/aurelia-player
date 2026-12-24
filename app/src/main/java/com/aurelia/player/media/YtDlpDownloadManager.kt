@@ -1,457 +1,399 @@
 package com.aurelia.player.media
 
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.media.MediaScannerConnection
+import android.net.Uri
 import android.os.Build
 import android.os.Environment
-import androidx.core.app.NotificationCompat
-import com.aurelia.player.MainActivity
-import com.aurelia.player.ui.AureliaUiPrefs
+import android.provider.DocumentsContract
+import android.provider.MediaStore
+import android.webkit.MimeTypeMap
+import androidx.core.content.ContextCompat
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
-import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import org.json.JSONArray
-import org.json.JSONObject
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import java.io.File
+import java.net.URLEncoder
 import java.util.UUID
-import javax.inject.Inject
-import javax.inject.Singleton
+import java.util.concurrent.ConcurrentHashMap
 
-enum class DownloadStatus { QUEUED, DOWNLOADING, CONVERTING, COMPLETED, FAILED, CANCELLED }
+enum class DownloadStatus { QUEUED, DOWNLOADING, CONVERTING, PAUSED, DONE, FAILED }
 
-enum class AudioDownloadFormat(val label: String, val note: String) {
-    ORIGINAL("Original", "Best source stream (Opus/M4A) — untouched, no re-encode"),
-    M4A("M4A (AAC)", "Wide compatibility AAC container"),
-    OPUS("Opus", "Compact modern audio format"),
-    FLAC("FLAC", "Lossless container (does not add quality beyond lossy source)"),
-    MP3_320("MP3 320k", "Transcoded MP3 for legacy players")
+enum class AudioFormat(val label: String) {
+    ORIGINAL("Original"), M4A("M4A"), OPUS("Opus"), FLAC("FLAC"), MP3("MP3 320k")
 }
 
 data class DownloadTask(
-    val id: String = UUID.randomUUID().toString(),
-    val title: String,
-    val artist: String,
+    val id: String,
+    val label: String,
     val url: String,
-    val format: AudioDownloadFormat = AudioDownloadFormat.ORIGINAL,
     val status: DownloadStatus = DownloadStatus.QUEUED,
-    val progressPct: Float = 0f,
-    val speedText: String = "",
-    val etaText: String = "",
-    val outputPath: String? = null,
-    val errorLog: String? = null,
-    val createdAt: Long = System.currentTimeMillis()
+    val percent: Float = 0f,
+    val speed: String = "",
+    val etaSeconds: Long = 0,
+    val log: String = ""
 )
 
-/**
- * Full in-app YouTube Music / YouTube downloader powered by youtubedl-android (yt-dlp + FFmpeg).
- * Safely initializes off the main thread, persists queue history, emits live progress,
- * posts actionable notifications, and triggers MediaStore scan upon completion.
- */
-@Singleton
-class YtDlpDownloadManager @Inject constructor(
-    @ApplicationContext private val context: Context
-) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val prefs by lazy { context.getSharedPreferences("aurelia_downloads_v1", Context.MODE_PRIVATE) }
+class DownloadPrefs(context: Context) {
+    private val p = context.getSharedPreferences("aurelia_downloads", Context.MODE_PRIVATE)
+    var format: AudioFormat
+        get() = runCatching { AudioFormat.valueOf(p.getString("format", "ORIGINAL")!!) }.getOrDefault(AudioFormat.ORIGINAL)
+        set(v) { p.edit().putString("format", v.name).apply() }
+    var metadata: Boolean
+        get() = p.getBoolean("metadata", true)
+        set(v) { p.edit().putBoolean("metadata", v).apply() }
+    var thumbnail: Boolean
+        get() = p.getBoolean("thumbnail", true)
+        set(v) { p.edit().putBoolean("thumbnail", v).apply() }
+    var useArchive: Boolean
+        get() = p.getBoolean("archive", true)
+        set(v) { p.edit().putBoolean("archive", v).apply() }
+    var external: Boolean
+        get() = p.getBoolean("external", false)
+        set(v) { p.edit().putBoolean("external", v).apply() }
+    var extraArgs: String
+        get() = p.getString("args", "").orEmpty()
+        set(v) { p.edit().putString("args", v).apply() }
+    var folderUri: String?
+        get() = p.getString("folder", null)
+        set(v) { p.edit().putString("folder", v).apply() }
+}
 
-    private val _tasks = MutableStateFlow<List<DownloadTask>>(loadTasks())
+object YtDlpDownloadManager {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val initLock = Mutex()
+    @Volatile private var ready = false
+    private val slots = Semaphore(2)
+    private val jobs = ConcurrentHashMap<String, Job>()
+
+    private val _tasks = MutableStateFlow<List<DownloadTask>>(emptyList())
     val tasks: StateFlow<List<DownloadTask>> = _tasks
 
-    private val _engineReady = MutableStateFlow(false)
-    val engineReady: StateFlow<Boolean> = _engineReady
+    /** MediaStore ids (or -1) of newly saved songs. */
+    private val _completed = MutableSharedFlow<Long>(extraBufferCapacity = 64)
+    val completed: SharedFlow<Long> = _completed
 
-    private val _engineStatus = MutableStateFlow("Not initialized")
-    val engineStatus: StateFlow<String> = _engineStatus
+    fun cookiesFile(context: Context) = File(context.filesDir, "ytdlp_cookies.txt")
+    private fun archiveFile(context: Context) = File(context.filesDir, "ytdlp_archive.txt")
+    private fun staging(context: Context, id: String) = File(context.filesDir, "ytdlp_staging/$id")
 
-    private val _updatingEngine = MutableStateFlow(false)
-    val updatingEngine: StateFlow<Boolean> = _updatingEngine
-
-    private val _ytDlpVersion = MutableStateFlow(prefs.getString("ytdlp_version", "Bundled").orEmpty())
-    val ytDlpVersion: StateFlow<String> = _ytDlpVersion
-
-    @Volatile
-    private var initAttempted = false
-
-    private val channelId = "aurelia_downloads_updates"
-    private val notifMgr by lazy { context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager }
-
-    init {
-        ensureNotificationChannel()
-    }
-
-    private fun ensureNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val ch = NotificationChannel(
-                channelId,
-                "Downloads & Updates",
-                NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                description = "In-app YouTube Music download progress and Aurelia update notifications"
-            }
-            notifMgr.createNotificationChannel(ch)
-        }
-    }
-
-    fun getOutputDir(): File {
-        val folderName = AureliaUiPrefs.dlFolderName.ifBlank { "Aurelia" }
-        val base = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC)
-        return File(base, folderName).apply { if (!exists()) mkdirs() }
-    }
-
-    suspend fun ensureInitialized(): Boolean = withContext(Dispatchers.IO) {
-        if (_engineReady.value) return@withContext true
-        if (initAttempted && _engineStatus.value.startsWith("Init failed")) return@withContext false
-        initAttempted = true
-        _engineStatus.value = "Preparing yt-dlp & FFmpeg…"
-        runCatching {
+    /** Lazy, off the main thread, and retried on the next call if it fails. */
+    private suspend fun ensureReady(context: Context) = initLock.withLock {
+        if (!ready) {
             YoutubeDL.getInstance().init(context)
-            runCatching { FFmpeg.getInstance().init(context) }
-            val ver = runCatching { YoutubeDL.getInstance().version(context) }.getOrNull()
-            if (!ver.isNullOrBlank()) {
-                _ytDlpVersion.value = ver
-                prefs.edit().putString("ytdlp_version", ver).apply()
+            FFmpeg.getInstance().init(context)
+            ready = true
+        }
+    }
+
+    fun warmUp(context: Context) {
+        val app = context.applicationContext
+        scope.launch { runCatching { ensureReady(app) } }
+    }
+
+    fun downloadSong(context: Context, artist: String, title: String) {
+        val query = listOf(artist, title).filter { it.isNotBlank() }.joinToString(" - ")
+        val url = "https://music.youtube.com/search?q=${URLEncoder.encode(query, "UTF-8")}#songs"
+        enqueue(context, url, query)
+    }
+
+    /** Returns false when the text holds no YouTube link. */
+    fun downloadUrl(context: Context, text: String): Boolean {
+        val url = Regex("https?://\\S+").find(text)?.value ?: return false
+        val host = Uri.parse(url).host.orEmpty()
+        if (host != "youtu.be" && host != "youtube.com" && !host.endsWith(".youtube.com")) return false
+        enqueue(context, url, url)
+        return true
+    }
+
+    private fun enqueue(context: Context, url: String, label: String) {
+        if (_tasks.value.any { it.url == url && it.status != DownloadStatus.DONE && it.status != DownloadStatus.FAILED }) return
+        val task = DownloadTask(UUID.randomUUID().toString(), label, url)
+        _tasks.update { listOf(task) + it }
+        start(context.applicationContext, task.id)
+    }
+
+    private fun edit(id: String, change: (DownloadTask) -> DownloadTask) =
+        _tasks.update { list -> list.map { if (it.id == id) change(it) else it } }
+
+    private fun start(app: Context, id: String) {
+        val previous = jobs[id]
+        jobs[id] = scope.launch {
+            previous?.join()
+            slots.withPermit { run(app, id) }
+        }
+        runCatching { ContextCompat.startForegroundService(app, Intent(app, AureliaDownloadService::class.java)) }
+    }
+
+    fun resume(context: Context, id: String) {
+        edit(id) { it.copy(status = DownloadStatus.QUEUED, log = "") }
+        start(context.applicationContext, id)
+    }
+
+    fun pause(id: String) {
+        edit(id) { it.copy(status = DownloadStatus.PAUSED, speed = "") }
+        stopProcess(id)
+    }
+
+    fun cancel(context: Context, id: String) {
+        val app = context.applicationContext
+        val job = jobs.remove(id)
+        _tasks.update { list -> list.filterNot { it.id == id } }
+        stopProcess(id)
+        scope.launch {
+            job?.join()
+            staging(app, id).deleteRecursively()
+        }
+    }
+
+    fun pauseAll() = _tasks.value
+        .filter { it.status != DownloadStatus.DONE && it.status != DownloadStatus.FAILED }
+        .forEach { pause(it.id) }
+
+    private fun stopProcess(id: String) {
+        // Waiting jobs exit on the status check; a running one ends when its process dies.
+        runCatching { YoutubeDL.getInstance().destroyProcessById(id) }
+    }
+
+    private suspend fun run(app: Context, id: String) {
+        val task = _tasks.value.firstOrNull { it.id == id } ?: return
+        if (task.status != DownloadStatus.QUEUED) return
+        val dir = staging(app, id).apply { mkdirs() }
+        val done = File(dir, "done.txt").apply { delete() }
+        val archive = File(dir, "archive.txt")
+        var error: String? = null
+        try {
+            edit(id) { it.copy(status = DownloadStatus.DOWNLOADING) }
+            ensureReady(app)
+            val prefs = DownloadPrefs(app)
+            if (prefs.useArchive && archiveFile(app).exists()) archiveFile(app).copyTo(archive, overwrite = true)
+            // Paused or cancelled while initialising.
+            if (_tasks.value.firstOrNull { it.id == id }?.status != DownloadStatus.DOWNLOADING) return
+            autoUpdate(app, force = false)
+            var target = task.url
+            for (attempt in 0..1) {
+                try {
+                    execute(id, buildRequest(app, prefs, target, dir, done, archive))
+                    // A search that silently found nothing gets a second try on plain YouTube.
+                    if (attempt == 1 || done.exists() || !target.contains("/search?")) break
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    val state = _tasks.value.firstOrNull { it.id == id }?.status
+                    if (attempt == 1 || state == null || state == DownloadStatus.PAUSED || state == DownloadStatus.QUEUED) throw e
+                    edit(id) { it.copy(log = (it.log + "\nRetrying with the newest yt-dlp\n" + e.message).takeLast(4000)) }
+                    autoUpdate(app, force = true)
+                }
+                if (target.contains("/search?")) target = "ytsearch1:${task.label} audio"
             }
-            _engineReady.value = true
-            _engineStatus.value = "Ready (${_ytDlpVersion.value})"
-            true
-        }.getOrElse { e ->
-            _engineReady.value = false
-            _engineStatus.value = "Init failed: ${e.message ?: "Unknown error"}"
-            false
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            error = e.message ?: e.javaClass.simpleName
         }
-    }
 
-    fun enqueueSong(
-        artist: String,
-        title: String,
-        directUrl: String? = null,
-        onCompleteScan: (() -> Unit)? = null
-    ): DownloadTask {
-        val cleanQuery = "$artist - $title".trim().removePrefix("- ").trim()
-        val targetUrl = when {
-            !directUrl.isNullOrBlank() -> directUrl.trim()
-            else -> "ytsearch1:$cleanQuery"
-        }
-        val fmt = runCatching { AudioDownloadFormat.valueOf(AureliaUiPrefs.dlFormat) }
-            .getOrDefault(AudioDownloadFormat.ORIGINAL)
+        val status = _tasks.value.firstOrNull { it.id == id }?.status ?: return
+        if (status == DownloadStatus.PAUSED || status == DownloadStatus.QUEUED) return
 
-        val task = DownloadTask(
-            title = title.ifBlank { cleanQuery.ifBlank { "Track" } },
-            artist = artist.ifBlank { "YouTube Music" },
-            url = targetUrl,
-            format = fmt,
-            status = DownloadStatus.QUEUED
-        )
-        _tasks.value = listOf(task) + _tasks.value.take(60)
-        persistTasks()
-        scope.launch { runDownload(task, onCompleteScan) }
-        return task
-    }
-
-    fun enqueueUrl(rawUrl: String, onCompleteScan: (() -> Unit)? = null): DownloadTask {
-        val trimmed = rawUrl.trim()
-        return enqueueSong(
-            artist = "YouTube Music",
-            title = trimmed.take(48),
-            directUrl = trimmed,
-            onCompleteScan = onCompleteScan
-        )
-    }
-
-    fun retryTask(taskId: String, onCompleteScan: (() -> Unit)? = null) {
-        val existing = _tasks.value.firstOrNull { it.id == taskId } ?: return
-        val reset = existing.copy(status = DownloadStatus.QUEUED, progressPct = 0f, errorLog = null, speedText = "", etaText = "")
-        updateTask(reset)
-        scope.launch { runDownload(reset, onCompleteScan) }
-    }
-
-    fun cancelTask(taskId: String) {
-        runCatching { YoutubeDL.getInstance().destroyProcessById(taskId) }
-        _tasks.value.firstOrNull { it.id == taskId }?.let {
-            updateTask(it.copy(status = DownloadStatus.CANCELLED, speedText = "", etaText = ""))
-        }
-    }
-
-    fun clearFinished() {
-        _tasks.value = _tasks.value.filter { it.status == DownloadStatus.DOWNLOADING || it.status == DownloadStatus.QUEUED || it.status == DownloadStatus.CONVERTING }
-        persistTasks()
-    }
-
-    suspend fun updateYtDlp(nightly: Boolean = true): Result<String> = withContext(Dispatchers.IO) {
-        if (!ensureInitialized()) return@withContext Result.failure(Exception(_engineStatus.value))
-        _updatingEngine.value = true
-        val res = runCatching {
-            val channel = if (nightly) YoutubeDL.UpdateChannel.NIGHTLY else YoutubeDL.UpdateChannel.STABLE
-            val status = YoutubeDL.getInstance().updateYoutubeDL(context, channel)
-            val newVer = runCatching { YoutubeDL.getInstance().version(context) }.getOrNull().orEmpty()
-            if (newVer.isNotBlank()) {
-                _ytDlpVersion.value = newVer
-                prefs.edit().putString("ytdlp_version", newVer).apply()
+        // Publish whatever finished, even if other playlist entries failed.
+        try {
+            val files = if (done.exists()) done.readLines().map(::File).filter { it.isFile }.distinct() else emptyList()
+            files.forEach {
+                _completed.emit(publish(app, it))
+                it.delete()
             }
-            val msg = "yt-dlp ${status?.name ?: "OK"} (${_ytDlpVersion.value})"
-            _engineStatus.value = msg
-            postActionableNotification(
-                notifId = 4102,
-                title = "yt-dlp Updated",
-                body = msg,
-                targetScreen = "downloads"
-            )
-            msg
+            if (files.isNotEmpty() && DownloadPrefs(app).useArchive && archive.exists()) {
+                // Merge so parallel downloads don't overwrite each other's entries.
+                synchronized(this) {
+                    val main = archiveFile(app)
+                    val old = if (main.exists()) main.readLines() else emptyList()
+                    main.writeText((old + archive.readLines()).distinct().joinToString("\n", postfix = "\n"))
+                }
+            }
+            if (error == null && files.isEmpty() && !DownloadPrefs(app).useArchive) error = "No song found"
+            if (error == null && files.isEmpty()) edit(id) { it.copy(log = it.log + "\nNothing new: already downloaded, or no match.") }
+        } catch (e: Exception) {
+            error = "Saving failed: ${e.message}"
         }
-        _updatingEngine.value = false
-        res
+        edit(id) {
+            if (error == null) it.copy(status = DownloadStatus.DONE, percent = 100f, speed = "")
+            else it.copy(status = DownloadStatus.FAILED, speed = "", log = (it.log + "\n" + error).takeLast(4000))
+        }
+        if (error == null) dir.deleteRecursively()
     }
 
-    private suspend fun runDownload(initial: DownloadTask, onCompleteScan: (() -> Unit)?) {
-        if (!ensureInitialized()) {
-            updateTask(initial.copy(status = DownloadStatus.FAILED, errorLog = _engineStatus.value))
-            postActionableNotification(
-                notifId = initial.id.hashCode(),
-                title = "Download failed: ${initial.title}",
-                body = _engineStatus.value,
-                targetScreen = "downloads"
-            )
-            return
+    private fun execute(id: String, request: YoutubeDLRequest) {
+        YoutubeDL.getInstance().execute(request, id) { progress, eta, line ->
+            val converting = listOf("[ExtractAudio]", "[Metadata]", "[EmbedThumbnail]", "[ThumbnailsConvertor]")
+                .any { line.startsWith(it) }
+            edit(id) {
+                if (it.status == DownloadStatus.PAUSED) it else it.copy(
+                    status = if (converting) DownloadStatus.CONVERTING else DownloadStatus.DOWNLOADING,
+                    percent = progress.coerceIn(0f, 100f),
+                    etaSeconds = eta,
+                    speed = Regex("at\\s+(\\S+/s)").find(line)?.groupValues?.get(1) ?: it.speed,
+                    log = (it.log + "\n" + line).takeLast(4000)
+                )
+            }
         }
+    }
 
-        updateTask(initial.copy(status = DownloadStatus.DOWNLOADING, progressPct = 0f))
-        val outDir = getOutputDir()
-        val archiveFile = File(outDir, ".aurelia_archive.txt")
+    /** YouTube changes often, so the bundled yt-dlp is refreshed daily, or nightly after a failure. */
+    private fun autoUpdate(app: Context, force: Boolean) {
+        val p = app.getSharedPreferences("aurelia_downloads", Context.MODE_PRIVATE)
+        if (!force && System.currentTimeMillis() - p.getLong("updated", 0) < 86_400_000L) return
+        runCatching {
+            YoutubeDL.getInstance().updateYoutubeDL(app,
+                if (force) YoutubeDL.UpdateChannel._NIGHTLY else YoutubeDL.UpdateChannel._STABLE)
+            p.edit().putLong("updated", System.currentTimeMillis()).apply()
+        }
+    }
 
-        val req = YoutubeDLRequest(initial.url).apply {
-            addOption("--no-mtime")
-            addOption("--newline")
-            addOption("--download-archive", archiveFile.absolutePath)
-            addOption("-P", outDir.absolutePath)
-            addOption("-o", "%(artist,uploader).40B - %(title).120B.%(ext)s")
+    private fun buildRequest(
+        app: Context, prefs: DownloadPrefs, url: String, dir: File, done: File, archive: File
+    ) = YoutubeDLRequest(url).apply {
+        addOption("-o", "${dir.absolutePath}/%(title).120B [%(id)s].%(ext)s")
+        addOption("--newline")
+        addOption("--ignore-errors")
+        addOption("-x")
+        val f = prefs.format
+        if (f == AudioFormat.M4A) {
+            addOption("-f", "ba[ext=m4a]/ba/b")
+            addOption("-S", "hasaud,aext:m4a,abr")
+        } else {
             addOption("-f", "ba/b")
             addOption("-S", "hasaud,acodec:opus,aext:m4a,abr")
-
-            when (initial.format) {
-                AudioDownloadFormat.ORIGINAL -> {
-                    // Keep best untouched source audio stream (zero unnecessary lossy re-encode)
-                }
-                AudioDownloadFormat.M4A -> {
-                    addOption("-x")
-                    addOption("--audio-format", "m4a")
-                }
-                AudioDownloadFormat.OPUS -> {
-                    addOption("-x")
-                    addOption("--audio-format", "opus")
-                }
-                AudioDownloadFormat.FLAC -> {
-                    addOption("-x")
-                    addOption("--audio-format", "flac")
-                }
-                AudioDownloadFormat.MP3_320 -> {
-                    addOption("-x")
-                    addOption("--audio-format", "mp3")
-                    addOption("--audio-quality", "320K")
-                }
-            }
-
-            if (AureliaUiPrefs.dlEmbedMeta) {
-                addOption("--embed-metadata")
-            }
-            if (AureliaUiPrefs.dlEmbedThumb) {
-                addOption("--embed-thumbnail")
-                addOption("--convert-thumbnails", "png")
-            }
-
-            val cookies = AureliaUiPrefs.dlCookiesPath?.let { File(it) }?.takeIf { it.exists() && it.length() > 10 }
-            if (cookies != null) {
-                addOption("--cookies", cookies.absolutePath)
-            }
-
-            val extra = AureliaUiPrefs.dlCustomArgs.trim()
-            if (extra.isNotBlank()) {
-                extra.split(Regex("\\s+")).filter { it.isNotBlank() }.forEach { token ->
-                    addOption(token)
-                }
-            }
         }
+        addOption("--audio-format", when (f) {
+            AudioFormat.ORIGINAL -> "best"
+            AudioFormat.M4A -> "m4a"
+            AudioFormat.OPUS -> "opus"
+            AudioFormat.FLAC -> "flac"
+            AudioFormat.MP3 -> "mp3"
+        })
+        if (f == AudioFormat.MP3) addOption("--audio-quality", "320K")
+        when {
+            url.contains("/search?") -> addOption("--playlist-items", "1")
+            // A watch link means that one track, even if it carries a list= parameter.
+            url.contains("v=") || url.contains("youtu.be/") -> addOption("--no-playlist")
+        }
+        if (prefs.metadata) {
+            addOption("--embed-metadata")
+            addCommands(listOf("--replace-in-metadata", "uploader", " - Topic$", ""))
+            listOf(
+                "%(track,title)s:%(meta_title)s",
+                "%(artists.0,artist,uploader)s:%(meta_artist)s",
+                "%(album,playlist_title|)s:%(meta_album)s",
+                "%(release_year,upload_date>%Y|)s:%(meta_date)s",
+                "%(track_number,playlist_index|)s:%(meta_track)s"
+            ).forEach { addCommands(listOf("--parse-metadata", it)) }
+        }
+        if (prefs.thumbnail) {
+            addOption("--embed-thumbnail")
+            addOption("--convert-thumbnails", "png")
+            addOption("--ppa", "ThumbnailsConvertor+ffmpeg_o:-c:v png -vf crop=\"'min(iw,ih)':'min(iw,ih)'\"")
+        }
+        if (prefs.useArchive) addOption("--download-archive", archive.absolutePath)
+        cookiesFile(app).takeIf { it.exists() }?.let { addOption("--cookies", it.absolutePath) }
+        addCommands(Regex("\"([^\"]*)\"|'([^']*)'|(\\S+)").findAll(prefs.extraArgs)
+            .map { m -> m.groupValues.drop(1).firstOrNull { it.isNotEmpty() }.orEmpty() }.toList())
+        addCommands(listOf("--print-to-file", "after_move:filepath", done.absolutePath))
+    }
 
-        val notifId = initial.id.hashCode()
-        postProgressNotification(notifId, initial.title, "Starting download…", 0, true)
+    /** Copies a finished file from private staging into shared storage and indexes it. */
+    private suspend fun publish(app: Context, file: File): Long {
+        val ext = file.extension.lowercase()
+        val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+            ?: if (ext == "opus") "audio/ogg" else "audio/mp4"
+        val resolver = app.contentResolver
+        fun copyTo(uri: Uri) = resolver.openOutputStream(uri)!!.use { out -> file.inputStream().use { it.copyTo(out) } }
 
+        val tree = DownloadPrefs(app).folderUri?.let(Uri::parse)
+        val path: String?
+        if (tree != null) {
+            val parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+            val doc = DocumentsContract.createDocument(resolver, parent, mime, file.name)
+                ?: error("Can't write to the chosen folder")
+            copyTo(doc)
+            val docId = DocumentsContract.getDocumentId(doc)
+            val root = if (docId.startsWith("primary:")) Environment.getExternalStorageDirectory().absolutePath
+                else "/storage/" + docId.substringBefore(':')
+            path = "$root/${docId.substringAfter(':')}"
+        } else if (Build.VERSION.SDK_INT >= 29) {
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, file.name)
+                put(MediaStore.MediaColumns.MIME_TYPE, mime)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, "Music/Aurelia")
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values)
+                ?: error("MediaStore refused the file")
+            try {
+                copyTo(uri)
+            } catch (e: Exception) {
+                resolver.delete(uri, null, null)
+                throw e
+            }
+            resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+            path = resolver.query(uri, arrayOf(MediaStore.MediaColumns.DATA), null, null, null)
+                ?.use { if (it.moveToFirst()) it.getString(0) else null }
+        } else {
+            @Suppress("DEPRECATION")
+            val music = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), "Aurelia")
+            music.mkdirs()
+            path = file.copyTo(File(music, file.name), overwrite = true).absolutePath
+        }
+        if (path == null) return -1L
+        return withTimeoutOrNull(10_000) {
+            suspendCancellableCoroutine<Long> { cont ->
+                MediaScannerConnection.scanFile(app, arrayOf(path), arrayOf(mime)) { _, uri ->
+                    if (cont.isActive) cont.resumeWith(Result.success(uri?.lastPathSegment?.toLongOrNull() ?: -1L))
+                }
+            }
+        } ?: -1L
+    }
+
+    /** Lists a YouTube chart playlist without downloading anything. */
+    suspend fun chart(context: Context, playlist: String): List<OnlineTrackItem> = withContext(Dispatchers.IO) {
         runCatching {
-            val response = YoutubeDL.getInstance().execute(req, initial.id) { progress, etaInSeconds, line ->
-                val pct = progress.coerceIn(0f, 100f)
-                val etaStr = if (etaInSeconds > 0) "${etaInSeconds}s" else ""
-                val converting = line?.contains("[ExtractAudio]") == true || line?.contains("[EmbedThumbnail]") == true
-                val status = if (converting) DownloadStatus.CONVERTING else DownloadStatus.DOWNLOADING
-                updateTask(
-                    initial.copy(
-                        status = status,
-                        progressPct = pct,
-                        etaText = etaStr,
-                        speedText = if (converting) "Embedding metadata…" else "${pct.toInt()}%"
-                    )
-                )
-                postProgressNotification(
-                    notifId,
-                    initial.title,
-                    if (converting) "Embedding metadata & cover art…" else "${pct.toInt()}% ${if (etaStr.isNotBlank()) "• ETA $etaStr" else ""}",
-                    pct.toInt(),
-                    false
-                )
+            ensureReady(context.applicationContext)
+            val request = YoutubeDLRequest("https://www.youtube.com/playlist?list=$playlist")
+                .addOption("--flat-playlist").addOption("--playlist-end", 25).addOption("-J")
+            val entries = org.json.JSONObject(YoutubeDL.getInstance().execute(request, null, null).out).getJSONArray("entries")
+            (0 until entries.length()).mapNotNull { i ->
+                val e = entries.getJSONObject(i)
+                val id = e.optString("id")
+                val raw = e.optString("title").replace(Regex("(?i)\\s*[(\\[][^)\\]]*(video|audio|visualizer|lyric)[^)\\]]*[)\\]]"), "")
+                if (id.isBlank() || raw.startsWith("[")) return@mapNotNull null
+                val split = raw.split(" - ", limit = 2)
+                val artist = if (split.size == 2) split[0] else e.optString("uploader", e.optString("channel")).removeSuffix(" - Topic")
+                OnlineTrackItem("yt_$id", split.last().trim(), artist.trim(), artworkUrl = "https://i.ytimg.com/vi/$id/hqdefault.jpg")
             }
-
-            // Scan newly saved files into MediaStore so Aurelia Library sees them immediately
-            val files = outDir.listFiles()?.filter { it.isFile && it.extension.lowercase() in setOf("opus", "m4a", "mp3", "flac", "ogg", "webm", "wav") }
-                ?.sortedByDescending { it.lastModified() }
-                ?.take(3)
-                .orEmpty()
-            if (files.isNotEmpty()) {
-                MediaScannerConnection.scanFile(
-                    context,
-                    files.map { it.absolutePath }.toTypedArray(),
-                    null
-                ) { _, _ -> onCompleteScan?.invoke() }
-            } else {
-                onCompleteScan?.invoke()
-            }
-
-            val savedPath = files.firstOrNull()?.absolutePath
-            updateTask(
-                initial.copy(
-                    status = DownloadStatus.COMPLETED,
-                    progressPct = 100f,
-                    outputPath = savedPath,
-                    speedText = "Done",
-                    etaText = ""
-                )
-            )
-            postActionableNotification(
-                notifId = notifId,
-                title = "Downloaded: ${initial.title}",
-                body = "Tap to view in Aurelia Downloads & Library",
-                targetScreen = "downloads"
-            )
-            response
-        }.onFailure { e ->
-            val current = _tasks.value.firstOrNull { it.id == initial.id }
-            if (current?.status == DownloadStatus.CANCELLED) return@onFailure
-            val msg = e.message?.take(400) ?: "yt-dlp failed"
-            updateTask(
-                initial.copy(
-                    status = DownloadStatus.FAILED,
-                    errorLog = msg,
-                    speedText = "",
-                    etaText = ""
-                )
-            )
-            postActionableNotification(
-                notifId = notifId,
-                title = "Download failed: ${initial.title}",
-                body = msg.take(90),
-                targetScreen = "downloads"
-            )
-        }
+        }.getOrDefault(emptyList())
     }
 
-    /** Actionable notification that opens the exact requested screen inside Aurelia when tapped. */
-    fun postActionableNotification(notifId: Int, title: String, body: String, targetScreen: String) {
-        val openIntent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            putExtra("aurelia_target_screen", targetScreen)
-        }
-        val pi = PendingIntent.getActivity(
-            context,
-            notifId,
-            openIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val n = NotificationCompat.Builder(context, channelId)
-            .setSmallIcon(android.R.drawable.stat_sys_download_done)
-            .setContentTitle(title)
-            .setContentText(body)
-            .setAutoCancel(true)
-            .setContentIntent(pi)
-            .build()
-        runCatching { notifMgr.notify(notifId, n) }
+    suspend fun version(context: Context): String = withContext(Dispatchers.IO) {
+        runCatching {
+            ensureReady(context.applicationContext)
+            YoutubeDL.getInstance().execute(YoutubeDLRequest(emptyList<String>()).addOption("--version"), null, null).out.trim()
+        }.getOrElse { "unavailable (${it.message?.take(80)})" }
     }
 
-    private fun postProgressNotification(notifId: Int, title: String, text: String, progress: Int, indeterminate: Boolean) {
-        val openIntent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            putExtra("aurelia_target_screen", "downloads")
-        }
-        val pi = PendingIntent.getActivity(
-            context,
-            notifId,
-            openIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val n = NotificationCompat.Builder(context, channelId)
-            .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setContentTitle(title)
-            .setContentText(text)
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .setProgress(100, progress, indeterminate)
-            .setContentIntent(pi)
-            .build()
-        runCatching { notifMgr.notify(notifId, n) }
+    suspend fun update(context: Context, nightly: Boolean): String = withContext(Dispatchers.IO) {
+        runCatching {
+            val app = context.applicationContext
+            ensureReady(app)
+            val channel = if (nightly) YoutubeDL.UpdateChannel._NIGHTLY else YoutubeDL.UpdateChannel._STABLE
+            YoutubeDL.getInstance().updateYoutubeDL(app, channel)
+            "yt-dlp ${version(app)}"
+        }.getOrElse { "Update failed: ${it.message?.take(120)}" }
     }
-
-    private fun updateTask(updated: DownloadTask) {
-        _tasks.value = _tasks.value.map { if (it.id == updated.id) updated else it }
-        persistTasks()
-    }
-
-    private fun persistTasks() {
-        val arr = JSONArray()
-        _tasks.value.take(50).forEach { t ->
-            arr.put(
-                JSONObject()
-                    .put("id", t.id)
-                    .put("title", t.title)
-                    .put("artist", t.artist)
-                    .put("url", t.url)
-                    .put("fmt", t.format.name)
-                    .put("status", t.status.name)
-                    .put("pct", t.progressPct.toDouble())
-                    .put("out", t.outputPath.orEmpty())
-                    .put("err", t.errorLog.orEmpty())
-                    .put("ts", t.createdAt)
-            )
-        }
-        prefs.edit().putString("history", arr.toString()).apply()
-    }
-
-    private fun loadTasks(): List<DownloadTask> = runCatching {
-        val arr = JSONArray(prefs.getString("history", "[]").orEmpty())
-        List(arr.length()) { i ->
-            val o = arr.getJSONObject(i)
-            val savedStatus = runCatching { DownloadStatus.valueOf(o.optString("status")) }.getOrDefault(DownloadStatus.FAILED)
-            val finalStatus = if (savedStatus == DownloadStatus.DOWNLOADING || savedStatus == DownloadStatus.CONVERTING || savedStatus == DownloadStatus.QUEUED) {
-                DownloadStatus.CANCELLED
-            } else savedStatus
-            DownloadTask(
-                id = o.optString("id"),
-                title = o.optString("title"),
-                artist = o.optString("artist"),
-                url = o.optString("url"),
-                format = runCatching { AudioDownloadFormat.valueOf(o.optString("fmt")) }.getOrDefault(AudioDownloadFormat.ORIGINAL),
-                status = finalStatus,
-                progressPct = o.optDouble("pct", 0.0).toFloat(),
-                outputPath = o.optString("out").ifBlank { null },
-                errorLog = o.optString("err").ifBlank { null },
-                createdAt = o.optLong("ts", 0L)
-            )
-        }
-    }.getOrDefault(emptyList())
 }

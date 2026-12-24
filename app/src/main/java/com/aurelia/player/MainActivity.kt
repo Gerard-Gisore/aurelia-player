@@ -22,8 +22,19 @@ class MainActivity : ComponentActivity() {
         viewModel.scanLibrary()
     }
 
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        intent.getStringExtra("open")?.let { com.aurelia.player.ui.openPlayerRequest = it }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        viewModel.refreshInternetSection(force = false)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) com.aurelia.player.ui.openPlayerRequest = intent.getStringExtra("open")
         enableEdgeToEdge()
 
         val perms = buildList {
@@ -32,12 +43,12 @@ class MainActivity : ComponentActivity() {
                 add(Manifest.permission.POST_NOTIFICATIONS)
             } else {
                 add(Manifest.permission.READ_EXTERNAL_STORAGE)
+                if (Build.VERSION.SDK_INT <= 28) add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
             }
             add(Manifest.permission.RECORD_AUDIO)
         }.toTypedArray()
 
         permissionsLauncher.launch(perms)
-        handleNavigationIntent(intent)
 
         com.aurelia.player.ui.lightMode = getSharedPreferences("aurelia_theme", MODE_PRIVATE).getBoolean("light", false)
         setContent {
@@ -50,19 +61,5 @@ class MainActivity : ComponentActivity() {
                 surfaceContainerHigh = panel
             )) { AureliaRoot(viewModel = viewModel) }
         }
-    }
-
-    private fun handleNavigationIntent(intent: android.content.Intent?) {
-        when (intent?.getStringExtra("aurelia_target_screen")) {
-            "downloads" -> com.aurelia.player.ui.showDownloadsSheet = true
-            "stats" -> com.aurelia.player.ui.showStatsSheet = true
-            "lyrics" -> com.aurelia.player.ui.pendingOpenLyrics = true
-            "player" -> com.aurelia.player.ui.pendingOpenPlayer = true
-        }
-    }
-
-    override fun onNewIntent(intent: android.content.Intent) {
-        super.onNewIntent(intent)
-        handleNavigationIntent(intent)
     }
 }

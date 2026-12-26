@@ -329,9 +329,9 @@ fun SongListScreen(
 
                     LiquidGlassPanel(
                         modifier = Modifier.fillMaxWidth(),
-                        cornerRadius = 28.dp,
+                        cornerRadius = 40.dp,
                         contentPadding = PaddingValues(18.dp),
-                        tier = GlassTier.SURFACE
+                        tier = GlassTier.PROMINENT
                     ) {
                         Column(
                             modifier = Modifier.fillMaxWidth(),
@@ -660,7 +660,7 @@ fun AlbumDetailScreen(
 
                     Spacer(Modifier.height(10.dp))
 
-                    LiquidGlassPanel(modifier = Modifier.fillMaxWidth(), cornerRadius = 28.dp, tier = GlassTier.SURFACE) {
+                    LiquidGlassPanel(modifier = Modifier.fillMaxWidth(), cornerRadius = 40.dp, tier = GlassTier.PROMINENT) {
                         Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                             if (!remoteArt.isNullOrBlank()) {
                                 AsyncImage(
@@ -824,7 +824,7 @@ fun ArtistDetailScreen(
                     SwipeGrabHandle(onClose)
                     Spacer(Modifier.height(8.dp))
 
-                    LiquidGlassPanel(modifier = Modifier.fillMaxWidth(), cornerRadius = 28.dp, tier = GlassTier.SURFACE) {
+                    LiquidGlassPanel(modifier = Modifier.fillMaxWidth(), cornerRadius = 40.dp, tier = GlassTier.PROMINENT) {
                         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                             Box(Modifier.size(148.dp).clip(CircleShape)) {
                                 ResponsiveTrackArt(track = artistTracks.firstOrNull(), isCircular = true, modifier = Modifier.fillMaxSize())

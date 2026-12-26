@@ -1,5 +1,8 @@
 package com.aurelia.player.ui
 
+import com.aurelia.player.ui.glass.recordBackdrop
+import com.aurelia.player.ui.glass.LocalBackdropLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -201,14 +204,18 @@ fun AureliaRoot(viewModel: PlayerViewModel) {
     val density = LocalDensity.current
     val imeOpen = WindowInsets.ime.getBottom(density) > 0
 
+    val backdropLayer = rememberGraphicsLayer()
     CompositionLocalProvider(
         LocalGlassProfile provides profile,
         LocalAdaptiveAccent provides readableAccent(accent),
         LocalReducedMotion provides reducedMotion,
-        LocalGlassRefraction provides AureliaUiPrefs.glassRefraction
+        LocalGlassRefraction provides AureliaUiPrefs.glassRefraction,
+        LocalBackdropLayer provides backdropLayer
     ) {
         Box(modifier = Modifier.fillMaxSize().background(AureliaPalette.backgroundBase)) {
-            AmbientBackdrop(currentTrack = currentTrack, accent = accent, profile = profile)
+            Box(Modifier.fillMaxSize().recordBackdrop(backdropLayer)) {
+                AmbientBackdrop(currentTrack = currentTrack, accent = accent, profile = profile)
+            }
 
             Column(modifier = Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
                 var tabDrag by remember { mutableFloatStateOf(0f) }
@@ -668,14 +675,14 @@ private fun LibraryScreen(
                     }
                 },
                 singleLine = true,
-                shape = RoundedCornerShape(22.dp),
+                shape = RoundedCornerShape(26.dp),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = accent,
-                    unfocusedBorderColor = AureliaPalette.divider,
+                    unfocusedBorderColor = Color(0xFF96D7FF).copy(alpha = 0.55f),
                     focusedTextColor = AureliaPalette.inkPrimary,
                     unfocusedTextColor = AureliaPalette.inkPrimary,
-                    focusedContainerColor = if (lightMode) Color.White.copy(0.68f) else Color.White.copy(0.08f),
-                    unfocusedContainerColor = if (lightMode) Color.White.copy(0.50f) else Color.White.copy(0.05f)
+                    focusedContainerColor = if (lightMode) Color.White.copy(0.78f) else Color(0xFF3E86D8).copy(0.40f),
+                    unfocusedContainerColor = if (lightMode) Color.White.copy(0.62f) else Color(0xFF3E86D8).copy(0.26f)
                 ),
                 modifier = Modifier.fillMaxWidth()
             )

@@ -1,5 +1,9 @@
 package com.aurelia.player.ui
 
+import com.aurelia.player.ui.glass.liquid3d
+import com.aurelia.player.ui.glass.recordBackdrop
+import com.aurelia.player.ui.glass.LocalBackdropLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.foundation.horizontalScroll
 import android.content.res.Configuration
 import androidx.compose.animation.AnimatedVisibility
@@ -210,6 +214,8 @@ fun AureliaNowPlaying(
                 )
             }
     ) {
+        val playerBackdrop = rememberGraphicsLayer()
+        Box(Modifier.fillMaxSize().recordBackdrop(playerBackdrop).background(AureliaPalette.backgroundBase)) {
         // Dynamic artwork-derived ambient background
         if (profile != GlassProfile.PERFORMANCE) {
             AsyncImage(
@@ -232,6 +238,7 @@ fun AureliaNowPlaying(
                     )
                 )
         )
+        }
 
         var related by remember(track.id) { mutableStateOf<List<com.aurelia.player.media.OnlineTrackItem>>(emptyList()) }
         val online by viewModel.isOnline.collectAsState()
@@ -242,6 +249,7 @@ fun AureliaNowPlaying(
                 .shuffled().take(20)
         }
         if (storyOpen) StorySheet(viewModel, track) { storyOpen = false }
+        androidx.compose.runtime.CompositionLocalProvider(LocalBackdropLayer provides playerBackdrop) {
         androidx.compose.foundation.lazy.LazyColumn(
             modifier = Modifier.fillMaxSize().swipeDownToClose { if (showLyrics) showLyrics = false else onClose() },
             userScrollEnabled = !showLyrics
@@ -560,6 +568,7 @@ fun AureliaNowPlaying(
                 }
             }
         }
+        }
     }
 }
 
@@ -624,7 +633,9 @@ private fun ArtworkStage(
             },
         contentAlignment = Alignment.Center
     ) {
-        TrackArt(track = track, size = side, corner = 28, elevation = 22)
+        TrackArt(track = track, size = side, corner = 36, elevation = 22)
+        // Glass rim and highlight over the cover.
+        Box(Modifier.matchParentSize().liquid3d(36.dp, LocalAdaptiveAccent.current, false, 0.7f, 0f))
         AnimatedVisibility(
             visible = gestureToast != null,
             enter = fadeIn(tween(160)),
@@ -668,9 +679,9 @@ private fun NowPlayingControlsBlock(
     val accent = LocalAdaptiveAccent.current
     LiquidGlassPanel(
         modifier = Modifier.fillMaxWidth(),
-        cornerRadius = 28.dp,
-        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp),
-        tier = GlassTier.PROMINENT
+        cornerRadius = 36.dp,
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 18.dp),
+        tier = GlassTier.FLOATING
     ) {
         // Title + Favorite
         Row(

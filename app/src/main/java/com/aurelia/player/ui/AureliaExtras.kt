@@ -1,5 +1,6 @@
 package com.aurelia.player.ui
 
+import com.aurelia.player.ui.glass.liquid3d
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -80,23 +81,24 @@ fun SleepTimerSheet(viewModel: PlayerViewModel, onClose: () -> Unit) {
 
     Sheet(viewModel, onClose) {
         Heading("Sleep timer")
-        Box(Modifier.size(260.dp).align(Alignment.CenterHorizontally), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(272.dp).align(Alignment.CenterHorizontally).liquid3d(136.dp, accent, lightMode, 0.9f, 0.30f),
+            contentAlignment = Alignment.Center) {
             Canvas(
-                Modifier.fillMaxSize()
+                Modifier.fillMaxSize().padding(16.dp)
                     .pointerInput(Unit) { detectTapGestures { pick(it, size.width, size.height) } }
                     .pointerInput(Unit) { detectDragGestures { change, _ -> change.consume(); pick(change.position, size.width, size.height) } }
             ) {
                 val stroke = 22.dp.toPx()
                 val radius = (size.minDimension - stroke) / 2
                 drawCircle(track, radius, style = Stroke(stroke))
-                drawArc(accent, -90f, minutes * 3f, false,
+                drawArc(Brush.linearGradient(listOf(Color(0xFFE6FAFF), Color(0xFF3CAAFF))), -90f, minutes * 3f, false,
                     topLeft = Offset(center.x - radius, center.y - radius),
                     size = androidx.compose.ui.geometry.Size(radius * 2, radius * 2),
                     style = Stroke(stroke, cap = StrokeCap.Round))
                 val a = Math.toRadians(minutes * 3.0 - 90)
                 val knob = Offset(center.x + radius * cos(a).toFloat(), center.y + radius * sin(a).toFloat())
-                drawCircle(Color.White, stroke * 0.7f, knob)
-                drawCircle(accent, stroke * 0.22f, knob)
+                drawCircle(Brush.radialGradient(listOf(Color.White, Color(0xFF7FC8FF), Color(0xFF1C5FD0)),
+                    center = knob - Offset(stroke * 0.2f, stroke * 0.2f), radius = stroke), stroke * 0.75f, knob)
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("$minutes", color = AureliaPalette.inkPrimary, fontSize = 64.sp, fontWeight = FontWeight.ExtraBold)
@@ -108,7 +110,7 @@ fun SleepTimerSheet(viewModel: PlayerViewModel, onClose: () -> Unit) {
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(5, 10, 15, 30, 45, 60, 90).forEach { m -> Pill("${m}m", minutes == m) { minutes = m } }
         }
-        LiquidGlassPanel(Modifier.fillMaxWidth(), tier = GlassTier.SURFACE) {
+        LiquidGlassPanel(Modifier.fillMaxWidth(), cornerRadius = 30.dp, tier = GlassTier.PROMINENT) {
             listOf("Finish current song" to finishSong, "Fade out (last 10 sec)" to fade).forEachIndexed { i, (label, on) ->
                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                     Text(label, color = AureliaPalette.inkPrimary)

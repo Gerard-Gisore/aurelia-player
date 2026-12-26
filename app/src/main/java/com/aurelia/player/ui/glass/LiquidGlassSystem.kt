@@ -94,38 +94,23 @@ fun LiquidGlassPanel(
     val refraction = LocalGlassRefraction.current.coerceIn(0f, 1f)
     val shape = RoundedCornerShape(cornerRadius)
     val isLight = lightMode
-    // Clear fills with no inner shading. Floating bars stay denser so text never fights what scrolls behind.
-    val alpha = when (tier) {
-        GlassTier.SUBTLE -> if (isLight) 0.62f else 0.05f
-        GlassTier.SURFACE -> if (isLight) 0.72f else 0.09f
-        GlassTier.FLOATING -> 0.93f
-        GlassTier.PROMINENT -> if (isLight) 0.82f else 0.14f
+    // Only the floating bars bend the wallpaper; sheets live in their own window and can't share it.
+    val inDialog = androidx.compose.ui.platform.LocalView.current.parent is androidx.compose.ui.window.DialogWindowProvider
+    val backdrop = LocalBackdropLayer.current.takeIf {
+        tier == GlassTier.FLOATING && !inDialog && android.os.Build.VERSION.SDK_INT >= 33
     }
-    val fill = when {
-        isLight -> Color.White.copy(alpha = alpha)
-        tier == GlassTier.FLOATING -> Color(0xFF152033).copy(alpha = alpha)
-        else -> Color.White.copy(alpha = alpha)
+    val dense = when (tier) {
+        GlassTier.SUBTLE -> if (isLight) 0.62f else 0.22f
+        GlassTier.SURFACE -> if (isLight) 0.72f else 0.38f
+        GlassTier.FLOATING -> if (backdrop != null) 0.58f else 0.93f
+        GlassTier.PROMINENT -> if (isLight) 0.82f else 0.50f
     }
-    val rim = if (tier == GlassTier.SUBTLE) null else Brush.linearGradient(
-        listOf(
-            Color.White.copy(alpha = if (isLight) 1f else 0.55f),
-            Color.White.copy(alpha = if (isLight) 0.35f else 0.10f),
-            accent.copy(alpha = 0.10f + 0.25f * refraction)
-        )
-    )
-    Box(
-        modifier = modifier
-            .clip(shape)
-            .background(fill)
-            .drawWithContent {
-                drawContent()
-                rim?.let {
-                    drawRoundRect(brush = it, cornerRadius = CornerRadius(cornerRadius.toPx()), style = Stroke(width = 1.dp.toPx()))
-                }
-            }
-            .padding(contentPadding)
-    ) {
-        Column(content = content)
+    // Long lists use the faint tier without bevels so scrolling stays smooth.
+    val strength = if (tier == GlassTier.SUBTLE) 0f else 0.55f + 0.45f * refraction
+    Box(modifier = modifier.clip(shape)) {
+        if (backdrop != null) RefractedBackdrop(backdrop, cornerRadius)
+        Box(Modifier.matchParentSize().liquid3d(cornerRadius, accent, isLight, strength, dense))
+        Column(Modifier.padding(contentPadding), content = content)
     }
 }
 
@@ -184,6 +169,7 @@ fun LiquidGlassCapsule(
         modifier = modifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(CircleShape)
+            .liquid3d(100.dp, LocalAdaptiveAccent.current, isLight, 0.6f, 0f)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         shape = CircleShape,
         color = bg,

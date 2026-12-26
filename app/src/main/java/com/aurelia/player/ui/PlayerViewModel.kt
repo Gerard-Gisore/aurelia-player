@@ -1,5 +1,6 @@
 package com.aurelia.player.ui
 
+import kotlinx.coroutines.flow.first
 import android.app.Application
 import android.content.ComponentName
 import android.graphics.BitmapFactory
@@ -621,7 +622,115 @@ class PlayerViewModel @Inject constructor(
         prefs.edit().putStringSet("known", now).apply()
     }
 
-    suspend fun about(query: String) = lyricsService.about(query)
+    suspend fun about(query: String): String = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val artist = query.removeSuffix(" album").removeSuffix(" musician").substringAfter(" | ")
+        val afro = _rawTracks.value.any { it.artist.equals(artist, true) && it.genre.contains("Afro", true) }
+        com.aurelia.player.media.BioStore.about(getApplication(), query, afro)
+    }
+
+    private val backupPrefs = listOf("aurelia_ui_prefs_v33", "aurelia_downloads", "aurelia_smart_rules",
+        "aurelia_translate_v1", "aurelia_countries", "aurelia_about_v3", "aurelia_theme")
+
+    /** Songs are stored by artist and title so a backup also restores on another phone. */
+    private fun songKey(t: Track) = "${t.artist}\u0001${t.title}".lowercase()
+
+    suspend fun backupJson(): String = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val app = getApplication<Application>()
+        val byId = _rawTracks.value.associateBy { it.id }
+        val stats = org.json.JSONArray()
+        statsDao.observeAll().first().forEach { s ->
+            val t = byId[s.trackId] ?: return@forEach
+            stats.put(org.json.JSONObject().put("song", songKey(t)).put("fav", s.isFavorite)
+                .put("plays", s.playCount).put("last", s.lastPlayedAt).put("lyrics", s.cachedLyrics ?: ""))
+        }
+        val lists = org.json.JSONArray()
+        playlists.value.forEach { p ->
+            val songs = p.trackIdsCsv.split(",").mapNotNull { it.toLongOrNull() }.mapNotNull { byId[it] }.map { songKey(it) }
+            lists.put(org.json.JSONObject().put("name", p.name).put("desc", p.description)
+                .put("category", p.category).put("songs", org.json.JSONArray(songs)))
+        }
+        val log = org.json.JSONArray()
+        com.aurelia.player.media.PlayLog.read(app).forEach { play ->
+            byId[play.trackId]?.let { log.put(org.json.JSONArray().put(play.at).put(songKey(it)).put(play.ms)) }
+        }
+        val prefs = org.json.JSONObject()
+        backupPrefs.forEach { name ->
+            val values = org.json.JSONObject()
+            app.getSharedPreferences(name, 0).all.forEach { (key, value) ->
+                // A picked folder only means something on the phone that granted it.
+                val type = when (value) {
+                    is Boolean -> "b"; is Int -> "i"; is Long -> "l"; is Float -> "f"; is String -> "s"; else -> null
+                }
+                if (type != null && key != "folder") values.put(key, org.json.JSONArray().put(type).put(value))
+            }
+            prefs.put(name, values)
+        }
+        org.json.JSONObject().put("aurelia", 1).put("stats", stats).put("playlists", lists)
+            .put("log", log).put("prefs", prefs).toString()
+    }
+
+    suspend fun restoreBackup(raw: String): String {
+        val app = getApplication<Application>()
+        val root = org.json.JSONObject(raw)
+        require(root.has("aurelia"))
+        val bySong = _rawTracks.value.associateBy { songKey(it) }
+        var matched = 0
+        val stats = root.getJSONArray("stats")
+        for (i in 0 until stats.length()) {
+            val o = stats.getJSONObject(i)
+            val t = bySong[o.getString("song")] ?: continue
+            val prev = statsDao.get(t.id) ?: TrackStatsEntity(t.id)
+            val lyrics = o.optString("lyrics")
+            var next = prev.copy(isFavorite = prev.isFavorite || o.getBoolean("fav"),
+                playCount = maxOf(prev.playCount, o.getInt("plays")),
+                lastPlayedAt = maxOf(prev.lastPlayedAt, o.getLong("last")))
+            if (prev.cachedLyrics.isNullOrBlank() && lyrics.isNotBlank()) next = next.copy(cachedLyrics = lyrics)
+            statsDao.upsert(next)
+            matched++
+        }
+        val existing = playlists.value.map { it.name }.toSet()
+        val lists = root.getJSONArray("playlists")
+        var added = 0
+        for (i in 0 until lists.length()) {
+            val o = lists.getJSONObject(i)
+            if (o.getString("name") in existing) continue
+            val songs = o.getJSONArray("songs")
+            val ids = (0 until songs.length()).mapNotNull { bySong[songs.getString(it)]?.id }
+            playlistDao.insert(PlaylistEntity(name = o.getString("name"), description = o.optString("desc"),
+                category = o.optString("category", "user"), trackIdsCsv = ids.joinToString(",")))
+            added++
+        }
+        val known = com.aurelia.player.media.PlayLog.read(app).map { it.at }.toSet()
+        val log = root.getJSONArray("log")
+        for (i in 0 until log.length()) {
+            val a = log.getJSONArray(i)
+            val t = bySong[a.getString(1)] ?: continue
+            if (a.getLong(0) !in known) com.aurelia.player.media.PlayLog.add(app,
+                com.aurelia.player.media.Play(a.getLong(0), t.id, a.getLong(2)))
+        }
+        val prefs = root.getJSONObject("prefs")
+        backupPrefs.forEach { name ->
+            val values = prefs.optJSONObject(name) ?: return@forEach
+            val editor = app.getSharedPreferences(name, 0).edit()
+            values.keys().forEach { key ->
+                val pair = values.getJSONArray(key)
+                when (pair.getString(0)) {
+                    "b" -> editor.putBoolean(key, pair.getBoolean(1))
+                    "i" -> editor.putInt(key, pair.getInt(1))
+                    "l" -> editor.putLong(key, pair.getLong(1))
+                    "f" -> editor.putFloat(key, pair.getDouble(1).toFloat())
+                    else -> editor.putString(key, pair.getString(1))
+                }
+            }
+            editor.apply()
+        }
+        AureliaUiPrefs.reload(app)
+        com.aurelia.player.media.Countries.load(app)
+        return "Restored $matched songs and $added playlists"
+    }
+
+    suspend fun cachedLyrics(): Map<Long, String> = statsDao.observeAll().first()
+        .mapNotNull { s -> s.cachedLyrics?.takeIf { it.isNotBlank() }?.let { s.trackId to it } }.toMap()
 
     /** Only real related artists; saved ones are used offline. */
     suspend fun fetchRelatedArtists(artistName: String): List<RelatedArtistItem> =
@@ -630,7 +739,7 @@ class PlayerViewModel @Inject constructor(
             val names = com.aurelia.player.media.ArtStore.relatedArtists(app, artistName, _isOnline.value)
             val mine = _rawTracks.value.map { it.artist.lowercase() }.toSet()
             viewModelScope.launch {
-                if (_isOnline.value) names.forEach { runCatching { lyricsService.about("$it musician") } }
+                if (_isOnline.value) names.forEach { runCatching { about("$it musician") } }
                 com.aurelia.player.media.ArtStore.relatedAlbums(app, artistName, _isOnline.value)
             }
             names.map { n ->
@@ -695,35 +804,12 @@ class PlayerViewModel @Inject constructor(
             if (_isOnline.value) it else it.copy(topSongs = emptyList())
         }
 
-    suspend fun fetchSimilarSongs(artist: String, title: String): List<OnlineTrackItem> {
-        val all = _rawTracks.value
-        val targetTrack = all.firstOrNull { it.title.equals(title, true) && it.artist.equals(artist, true) }
-        val targetGenre = targetTrack?.genre?.takeIf { !MetadataEnricher.isGenericGenre(it) }
-        val localSimilar = all
-            .filterNot { it.title.equals(title, true) && it.artist.equals(artist, true) }
-            .filter { t ->
-                t.artist.equals(artist, true) ||
-                    (targetGenre != null && t.genre.equals(targetGenre, true))
-            }
-            .sortedByDescending { (if (it.artist.equals(artist, true)) 10 else 0) + it.playCount }
-            .take(6)
-            .map { t ->
-                OnlineTrackItem(
-                    id = "local_${t.id}",
-                    title = t.title,
-                    artist = t.artist,
-                    album = t.album,
-                    artworkUrl = null,
-                    durationSec = (t.durationMs / 1000L).toInt()
-                )
-            }
-
-        if (!_isOnline.value) return localSimilar
-        val onlineSimilar = internetMusicService.fetchSimilarSongs(artist, title)
-        return (localSimilar + onlineSimilar)
-            .distinctBy { "${it.artist.lowercase()}::${it.title.lowercase()}" }
-            .take(12)
-    }
+    /** Same artist and same genre from the library, then the artist's radio from the internet. */
+    suspend fun fetchSimilarSongs(artist: String, title: String): List<OnlineTrackItem> =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            com.aurelia.player.media.ArtStore.radio(getApplication(), artist, _isOnline.value)
+                .filter { !it.title.equals(title, true) && findLocalMatch(it.artist, it.title) == null }
+        }
 
     fun findLocalMatch(artist: String, title: String): Track? {
         val normTitle = title.lowercase().substringBefore("(").substringBefore("[").trim()
@@ -751,7 +837,8 @@ class PlayerViewModel @Inject constructor(
         viewModelScope.launch {
             _translatingLyrics.value = true
             val result = internetMusicService.translateLyrics(track.id, srcLines, targetLang)
-            _translatedLyrics.value = result
+            // A slow translation must not land on the next song.
+            if (_currentTrack.value?.id == track.id) _translatedLyrics.value = result
             _translatingLyrics.value = false
         }
     }
@@ -979,6 +1066,7 @@ class PlayerViewModel @Inject constructor(
     fun enqueueMultiple(tracksToAdd: List<Track>, next: Boolean = false) {
         if (tracksToAdd.isEmpty()) return
         val mc = controller ?: return
+        AureliaToast.show(if (next) "Playing ${tracksToAdd.size} songs next" else "Added ${tracksToAdd.size} songs to queue")
         if (mc.mediaItemCount == 0) { playTrack(tracksToAdd.first(), tracksToAdd); return }
         val at = if (next) mc.currentMediaItemIndex + 1 else mc.mediaItemCount
         mc.addMediaItems(at, tracksToAdd.map(::toMediaItem))
@@ -986,11 +1074,13 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun addToPlaylist(pl: PlaylistEntity, track: Track) = viewModelScope.launch {
+        AureliaToast.show("Added to ${pl.name}")
         val ids = pl.trackIdsCsv.split(",").filter { it.isNotBlank() }
         playlistDao.insert(pl.copy(trackIdsCsv = (ids + track.id.toString()).distinct().joinToString(",")))
     }
 
     fun addMultipleToPlaylist(pl: PlaylistEntity, tracksToAdd: List<Track>) = viewModelScope.launch {
+        AureliaToast.show("Added ${tracksToAdd.size} songs to ${pl.name}")
         val ids = pl.trackIdsCsv.split(",").filter { it.isNotBlank() }
         val merged = (ids + tracksToAdd.map { it.id.toString() }).distinct().joinToString(",")
         playlistDao.insert(pl.copy(trackIdsCsv = merged))
@@ -1008,6 +1098,7 @@ class PlayerViewModel @Inject constructor(
 
     fun createPlaylist(name: String, ids: List<Long> = emptyList(), category: String = "user", desc: String = "") {
         if (name.isBlank()) return
+        AureliaToast.show("Playlist \"${name.trim()}\" saved (${ids.size} songs)")
         viewModelScope.launch {
             playlistDao.insert(
                 PlaylistEntity(name = name.trim(), description = desc, category = category, trackIdsCsv = ids.joinToString(","))
@@ -1041,6 +1132,9 @@ class PlayerViewModel @Inject constructor(
             val validIds = _rawTracks.value.map { it.id }.toSet()
             val autoDraft = reply.autoCreatePlaylist
             val verifiedIds = autoDraft?.trackIds?.filter { it in validIds }?.distinct().orEmpty()
+            val outside = reply.onlineSongs.filter { findLocalMatch(it.artist, it.title) == null }
+            if (outside.isNotEmpty()) aiOnlineMix = com.aurelia.player.media.OnlineMix(
+                autoDraft?.name ?: "AI DJ picks to download", outside)
             val finalText = if (autoDraft != null && verifiedIds.isNotEmpty()) {
                 createPlaylist(autoDraft.name, verifiedIds, autoDraft.category, autoDraft.description)
                 reply.text + "\n\nSaved playlist \"${autoDraft.name}\" (${verifiedIds.size} tracks) in Library → Playlists."

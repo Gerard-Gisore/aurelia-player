@@ -327,85 +327,36 @@ class InternetMusicService @Inject constructor(
         list
     }
 
+    /** Lines are matched one to one; progress is saved as it goes so nothing is lost if the connection drops. */
     suspend fun translateLyrics(trackId: Long, lines: List<String>, targetLang: String): List<String> = withContext(Dispatchers.IO) {
         if (lines.isEmpty() || targetLang.isBlank() || targetLang == "off") return@withContext emptyList()
         val key = "tr_${trackId}_$targetLang"
-        translatePrefs.getString(key, null)?.let { cached ->
-            val arr = runCatching { JSONArray(cached) }.getOrNull()
-            if (arr != null && arr.length() == lines.size) {
-                val saved = List(arr.length()) { arr.optString(it) }
-                if (lines.indices.all { lines[it].isBlank() || saved[it].isNotBlank() } || !isOnline()) return@withContext saved
-            }
-        }
-        if (!isOnline()) return@withContext emptyList()
-
         val out = MutableList(lines.size) { "" }
-        val chunkSize = 18
-        var start = 0
-        while (start < lines.size) {
-            val end = minOf(start + chunkSize, lines.size)
-            val slice = lines.subList(start, end)
-            val marker = " ||| "
-            val joined = slice.joinToString(marker) { it.ifBlank { " " } }
-            val q = URLEncoder.encode(joined, "UTF-8")
-            val url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=$targetLang&dt=t&q=$q"
-            val parts = runCatching {
-                val req = Request.Builder().url(url).header("User-Agent", "Mozilla/5.0 (Android)").build()
-                client.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) return@runCatching emptyList()
-                    val root = JSONArray(resp.body?.string().orEmpty())
-                    val chunks = root.optJSONArray(0) ?: return@runCatching emptyList()
-                    val sb = StringBuilder()
-                    for (i in 0 until chunks.length()) {
-                        sb.append(chunks.optJSONArray(i)?.optString(0).orEmpty())
-                    }
-                    sb.toString().split(Regex("\\s*\\|\\|\\|\\s*")).map { it.trim() }
-                }
-            }.getOrDefault(emptyList())
-
-            if (parts.size == slice.size) {
-                for (i in slice.indices) out[start + i] = parts[i]
-            } else {
-                // Fallback newline batch if delimiter was modified
-                val nlJoined = slice.joinToString("\n") { it.ifBlank { " " } }
-                val nlQ = URLEncoder.encode(nlJoined, "UTF-8")
-                val nlUrl = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=$targetLang&dt=t&q=$nlQ"
-                val nlParts = runCatching {
-                    val req = Request.Builder().url(nlUrl).header("User-Agent", "Mozilla/5.0 (Android)").build()
-                    client.newCall(req).execute().use { resp ->
-                        if (!resp.isSuccessful) return@runCatching emptyList()
-                        val root = JSONArray(resp.body?.string().orEmpty())
-                        val chunks = root.optJSONArray(0) ?: return@runCatching emptyList()
-                        val sb = StringBuilder()
-                        for (i in 0 until chunks.length()) {
-                            sb.append(chunks.optJSONArray(i)?.optString(0).orEmpty())
-                        }
-                        sb.toString().split("\n").map { it.trim() }
-                    }
-                }.getOrDefault(emptyList())
-                for (i in slice.indices) {
-                    out[start + i] = nlParts.getOrNull(i) ?: parts.getOrNull(i) ?: ""
-                }
-            }
-            start = end
+        translatePrefs.getString(key, null)?.let { raw ->
+            val a = runCatching { JSONArray(raw) }.getOrNull()
+            if (a != null && a.length() == lines.size) for (i in lines.indices) out[i] = a.optString(i)
         }
-
-        lines.indices.filter { lines[it].isNotBlank() && out[it].isBlank() }.take(60).forEach { i ->
-            runCatching {
-                val u = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=$targetLang&dt=t&q=" +
-                    URLEncoder.encode(lines[i], "UTF-8")
-                client.newCall(Request.Builder().url(u).header("User-Agent", "Mozilla/5.0 (Android)").build()).execute().use { r ->
-                    val c = JSONArray(r.body?.string().orEmpty()).getJSONArray(0)
-                    out[i] = (0 until c.length()).joinToString("") { c.getJSONArray(it).optString(0) }.trim()
+        fun missing() = lines.indices.filter { lines[it].isNotBlank() && out[it].isBlank() }
+        fun request(text: String): String? = runCatching {
+            val body = okhttp3.FormBody.Builder().add("q", text).build()
+            val url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=$targetLang&dt=t"
+            client.newCall(Request.Builder().url(url).header("User-Agent", "Mozilla/5.0 (Android)").post(body).build())
+                .execute().use { r ->
+                    if (!r.isSuccessful) return@use null
+                    val chunks = JSONArray(r.body?.string().orEmpty()).getJSONArray(0)
+                    (0 until chunks.length()).joinToString("") { chunks.getJSONArray(it).optString(0) }
                 }
+        }.getOrNull()
+        if (isOnline()) {
+            for (group in missing().chunked(10)) {
+                val parts = request(group.joinToString("\n") { lines[it] })?.trimEnd()?.split("\n")
+                if (parts != null && parts.size == group.size) group.forEachIndexed { n, i -> out[i] = parts[n].trim() }
+                else group.forEach { i -> request(lines[i])?.let { out[i] = it.trim() } }
+                translatePrefs.edit().putString(key, JSONArray(out).toString()).apply()
+                kotlinx.coroutines.delay(150)
             }
         }
-
-        if (out.any { it.isNotBlank() }) {
-            val arr = JSONArray().apply { out.forEach { put(it) } }
-            translatePrefs.edit().putString(key, arr.toString()).apply()
-        }
-        out
+        if (out.any { it.isNotBlank() }) out else emptyList()
     }
 
     private fun parseDeezerTracks(arr: JSONArray): List<OnlineTrackItem> =
@@ -488,7 +439,7 @@ class InternetMusicService @Inject constructor(
         fun openInYtDlp(context: Context, artist: String, title: String) {
             if (!DownloadPrefs(context).external) {
                 YtDlpDownloadManager.downloadSong(context, artist, title)
-                Toast.makeText(context, "Downloading \"$title\": see Library > Downloads", Toast.LENGTH_SHORT).show()
+                com.aurelia.player.ui.AureliaToast.show("Downloading \"$title\": see Library > Downloads")
                 return
             }
             val query = "$artist - $title".trim().removePrefix("- ").trim()
@@ -528,7 +479,7 @@ class InternetMusicService @Inject constructor(
                 }
                 context.startActivity(chooser)
             }.onFailure {
-                Toast.makeText(context, "Search yt-dlp for: $query", Toast.LENGTH_LONG).show()
+                com.aurelia.player.ui.AureliaToast.show("Search yt-dlp for: $query")
             }
         }
 
@@ -547,7 +498,7 @@ class InternetMusicService @Inject constructor(
             runCatching {
                 context.startActivity(ytIntent)
             }.onFailure {
-                Toast.makeText(context, "Could not open YouTube", Toast.LENGTH_SHORT).show()
+                com.aurelia.player.ui.AureliaToast.show("Could not open YouTube")
             }
         }
     }

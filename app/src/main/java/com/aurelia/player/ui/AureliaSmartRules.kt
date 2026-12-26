@@ -56,7 +56,8 @@ private val TEXT_RULES = listOf(
     "artist" to "Artist contains",
     "album" to "Album contains",
     "genre" to "Genre contains",
-    "title" to "Title contains"
+    "title" to "Title contains",
+    "country" to "Country (e.g. Nigeria, Canada)"
 )
 private val NUMBER_RULES = listOf(
     "yearFrom" to "Year from",
@@ -75,12 +76,15 @@ fun evaluateRules(r: JSONObject, tracks: List<Track>): List<Track> {
     val checks = mutableListOf<(Track) -> Boolean>()
     fun text(key: String, value: (Track) -> String) {
         val q = r.optString(key).trim()
-        if (q.isNotEmpty()) checks.add { value(it).contains(q, true) }
+        // "The Weeknd, bruno mars" means either one; matching ignores case.
+        val wanted = q.split(",", ";").map { it.trim() }.filter { it.isNotEmpty() }
+        if (wanted.isNotEmpty()) checks.add { t -> wanted.any { value(t).contains(it, true) } }
     }
     text("artist") { it.artist }
     text("album") { it.album }
     text("genre") { it.genre }
     text("title") { it.title }
+    text("country") { com.aurelia.player.media.Countries.nameOf(it.artist) }
     fun number(key: String, test: (Track, Long) -> Boolean) {
         r.optString(key).trim().toLongOrNull()?.let { n -> checks.add { test(it, n) } }
     }
@@ -97,7 +101,8 @@ fun evaluateRules(r: JSONObject, tracks: List<Track>): List<Track> {
     val excluded = r.optString("exclude").trim()
     val found = tracks.filter { t ->
         (checks.isEmpty() || if (any) checks.any { it(t) } else checks.all { it(t) }) &&
-            (excluded.isEmpty() || !(t.artist.contains(excluded, true) || t.genre.contains(excluded, true)))
+            excluded.split(",", ";").map { it.trim() }.filter { it.isNotEmpty() }
+                .none { t.artist.contains(it, true) || t.genre.contains(it, true) }
     }
     val sorted = when (r.optString("sort")) {
         "most played" -> found.sortedByDescending { it.playCount }
@@ -105,7 +110,8 @@ fun evaluateRules(r: JSONObject, tracks: List<Track>): List<Track> {
         "title" -> found.sortedBy { it.title.lowercase() }
         else -> found.shuffled()
     }
-    return sorted.take(r.optString("limit").toIntOrNull()?.coerceAtLeast(1) ?: 100)
+    val limit = r.optString("limit").toIntOrNull() ?: 0
+    return if (limit > 0) sorted.take(limit) else sorted
 }
 
 @Composable
@@ -153,7 +159,9 @@ fun SmartRulesDialog(tracks: List<Track>, onDismiss: () -> Unit) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(AureliaPalette.backgroundBase)
+                .background(androidx.compose.ui.graphics.Brush.verticalGradient(
+                    listOf(accent.copy(alpha = 0.32f), AureliaPalette.backgroundBase)))
+                .background(AureliaPalette.backgroundBase.copy(alpha = 0.35f))
                 .systemBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {

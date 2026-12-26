@@ -1,5 +1,8 @@
 package com.aurelia.player.ui
 
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -213,6 +216,7 @@ fun SongListScreen(
     categoryBadge: String? = null,
     playlistEntity: PlaylistEntity? = null
 ) {
+    val exportContext = androidx.compose.ui.platform.LocalContext.current
     val current by viewModel.currentTrack.collectAsState()
     val accent = LocalAdaptiveAccent.current
     var filterQuery by remember { mutableStateOf("") }
@@ -258,7 +262,10 @@ fun SongListScreen(
     ) {
         SheetBox(viewModel, onClose) {
             DetailGlassBackdrop(albumTrack = list.firstOrNull(), preferAlbumArt = false)
+            val songListState = androidx.compose.foundation.lazy.rememberLazyListState()
+            val searchScope = rememberCoroutineScope()
             LazyColumn(
+                state = songListState,
                 modifier = Modifier.fillMaxSize().systemBarsPadding(),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
             ) {
@@ -302,6 +309,10 @@ fun SongListScreen(
                                             text = { Text("Edit playlist", color = AureliaPalette.inkPrimary) },
                                             leadingIcon = { Icon(Icons.Rounded.Edit, null, tint = AureliaPalette.inkPrimary) },
                                             onClick = { showMenu = false; showEditDialog = true }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Export playlist", color = AureliaPalette.inkPrimary) },
+                                            onClick = { exportPlaylist(exportContext, playlistEntity.name, list); showMenu = false }
                                         )
                                         DropdownMenuItem(
                                             text = { Text("Delete playlist", color = AureliaPalette.favorite) },
@@ -433,7 +444,25 @@ fun SongListScreen(
                         if (idx < displayed.lastIndex) LiquidGlassDivider(Modifier.padding(start = 70.dp, end = 12.dp))
                     }
                 }
+                item { SectionExtras(viewModel, list) }
                 item { Spacer(Modifier.height(36.dp)) }
+            }
+            if (songListState.firstVisibleItemIndex > 0 && songListState.lastScrolledBackward) {
+                Box(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 12.dp)) {
+                    LiquidGlassCapsule(selected = true, onClick = {
+                        showSearch = true
+                        searchScope.launch { songListState.animateScrollToItem(0) }
+                    }) { Text("Search this list", color = AureliaPalette.inkPrimary, fontWeight = FontWeight.Bold) }
+                }
+            }
+            if (playlistEntity != null) {
+                var adding by remember { mutableStateOf(false) }
+                if (adding) AddSongsSheet(viewModel, playlistEntity) { adding = false }
+                Box(Modifier.align(Alignment.BottomEnd).padding(16.dp)) {
+                    LiquidGlassCapsule(selected = true, onClick = { adding = true }) {
+                        Text("+ Add songs", color = AureliaPalette.inkPrimary, fontWeight = FontWeight.Bold)
+                    }
+                }
             }
         }
     }
@@ -525,9 +554,13 @@ fun OnlineTrackGlassRow(
     inLibrary: Boolean,
     onClick: () -> Unit
 ) {
+    val downloads by com.aurelia.player.media.YtDlpDownloadManager.tasks.collectAsState()
+    val task = downloads.firstOrNull { it.label == "${item.artist} - ${item.title}" }
+    val busy = task != null && task.status != com.aurelia.player.media.DownloadStatus.FAILED &&
+        task.status != com.aurelia.player.media.DownloadStatus.DONE
     val accent = LocalAdaptiveAccent.current
     LiquidGlassPanel(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+        modifier = Modifier.fillMaxWidth().clickable { if (busy) AureliaToast.show("Already downloading") else onClick() },
         cornerRadius = 18.dp,
         contentPadding = PaddingValues(10.dp),
         tier = GlassTier.SUBTLE
@@ -566,6 +599,10 @@ fun OnlineTrackGlassRow(
                     modifier = Modifier.size(17.dp)
                 )
             }
+        }
+        if (task != null && !inLibrary) {
+            Text("${task.status.name.lowercase()} ${task.percent.toInt()}%", color = AureliaPalette.inkSecondary, fontSize = 11.sp)
+            androidx.compose.material3.LinearProgressIndicator(progress = { task.percent / 100f }, modifier = Modifier.fillMaxWidth())
         }
     }
 }
@@ -789,15 +826,9 @@ fun ArtistDetailScreen(
 
                     LiquidGlassPanel(modifier = Modifier.fillMaxWidth(), cornerRadius = 28.dp, tier = GlassTier.SURFACE) {
                         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                            if (!externalProfile?.pictureUrl.isNullOrBlank()) {
-                                AsyncImage(
-                                    model = externalProfile?.pictureUrl,
-                                    contentDescription = artistName,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.size(148.dp).clip(CircleShape)
-                                )
-                            } else {
-                                ResponsiveTrackArt(track = artistTracks.firstOrNull(), isCircular = true, modifier = Modifier.size(148.dp))
+                            Box(Modifier.size(148.dp).clip(CircleShape)) {
+                                ResponsiveTrackArt(track = artistTracks.firstOrNull(), isCircular = true, modifier = Modifier.fillMaxSize())
+                                ArtistPhoto(artistName, Modifier.fillMaxSize())
                             }
                             Spacer(Modifier.height(12.dp))
                             Text(artistName, color = AureliaPalette.inkPrimary, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
@@ -1106,6 +1137,12 @@ fun SongInfoSheet(
                     MetaRow("Play Count", "${track.playCount} plays")
                 }
 
+                var editing by remember { mutableStateOf(false) }
+                if (editing) TagEditorSheet(viewModel, track) { editing = false }
+                Spacer(Modifier.height(12.dp))
+                LiquidGlassCapsule(selected = false, onClick = { editing = true }) {
+                    Text("Edit tags", color = AureliaPalette.inkPrimary, fontWeight = FontWeight.Bold)
+                }
                 Spacer(Modifier.height(16.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     LiquidGlassCapsule(

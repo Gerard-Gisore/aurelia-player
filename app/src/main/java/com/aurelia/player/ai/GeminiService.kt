@@ -21,7 +21,8 @@ data class AiReply(
     val text: String,
     val recommendedIds: List<Long> = emptyList(),
     val suggestedPlaylistName: String? = null,
-    val autoCreatePlaylist: SmartPlaylistDraft? = null
+    val autoCreatePlaylist: SmartPlaylistDraft? = null,
+    val onlineSongs: List<com.aurelia.player.media.OnlineTrackItem> = emptyList()
 )
 
 data class SmartPlaylistDraft(
@@ -218,7 +219,7 @@ class GeminiService @Inject constructor() {
         val qLow = question.lowercase()
         val wantsFreshHits = qLow.contains("hit") || qLow.contains("right now") || qLow.contains("outside") ||
             qLow.contains("trending") || qLow.contains("new music") || qLow.contains("latest") ||
-            qLow.contains("current") || qLow.contains("chart") || qLow.contains("2025") || qLow.contains("2026")
+            qLow.contains("current") || qLow.contains("chart") || qLow.contains("2025") || qLow.contains("2026") || qLow.contains("christmas") || qLow.contains("holiday") || qLow.contains("new year")
         val wantsPlaylist = qLow.contains("playlist") || qLow.contains("create") || qLow.contains("build a") ||
             qLow.contains("make me a mix") || qLow.contains("make a mix")
 
@@ -237,8 +238,9 @@ class GeminiService @Inject constructor() {
             - When recommending songs the user already owns, put their exact numeric IDs in "recommendedIds".
             - The "reply" string must be complete on its own: when you announce songs, write every one of them inside it as a numbered "Title - Artist" list.
             - For a playlist, include EVERY library track that fits, not a sample. Also set "matchGenres" and "matchArtists" inside createPlaylist when whole genres or artists belong.
+            - Songs that are NOT in the library are welcome and expected when the user asks for hits, charts, holidays or music outside their library. Put every one of them in "onlineSongs" as {"title":"","artist":""}. For such a playlist give at least 20 songs in total.
             - Return strictly JSON:
-            {"reply":"...","recommendedIds":[123,456],"suggestedPlaylistName":"Optional Name","createPlaylist":{"name":"Playlist Name","description":"Short vibe description","trackIds":[123,456]}}
+            {"onlineSongs":[],"reply":"...","recommendedIds":[123,456],"suggestedPlaylistName":"Optional Name","createPlaylist":{"name":"Playlist Name","description":"Short vibe description","trackIds":[123,456]}}
             (Set "createPlaylist" to null if the user did not ask to create/build a playlist.)
         """.trimIndent()
 
@@ -318,7 +320,16 @@ class GeminiService @Inject constructor() {
                         trackIds = ids
                     )
                 }
+                val online = obj.optJSONArray("onlineSongs")?.let { arr ->
+                    (0 until arr.length()).mapNotNull { n ->
+                        val o = arr.optJSONObject(n) ?: return@mapNotNull null
+                        val t = o.optString("title")
+                        val who = o.optString("artist")
+                        if (t.isBlank()) null else com.aurelia.player.media.OnlineTrackItem("ai_$n", t, who)
+                    }
+                }.orEmpty()
                 return@withContext AiReply(
+                    onlineSongs = online,
                     text = obj.optString("reply", raw).replace("**", "").trim(),
                     recommendedIds = if (ids.isNotEmpty()) ids else draft?.trackIds.orEmpty(),
                     suggestedPlaylistName = obj.optString("suggestedPlaylistName").takeIf { it.isNotBlank() } ?: draft?.name,

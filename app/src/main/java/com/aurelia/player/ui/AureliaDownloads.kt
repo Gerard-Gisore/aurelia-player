@@ -57,7 +57,7 @@ fun DownloadsSheet(viewModel: PlayerViewModel, onDismiss: () -> Unit) {
             Spacer(Modifier.height(8.dp))
             Chip("Download link", selected = true) {
                 if (YtDlpDownloadManager.downloadUrl(context, link)) link = ""
-                else Toast.makeText(context, "That isn't a YouTube link", Toast.LENGTH_SHORT).show()
+                else com.aurelia.player.ui.AureliaToast.show("That isn't a YouTube link")
             }
             Spacer(Modifier.height(8.dp))
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {

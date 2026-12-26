@@ -87,6 +87,23 @@ class AureliaPlaybackService : MediaSessionService() {
             dspController.eqSettings.collect { PlaybackMemory.saveEq(this@AureliaPlaybackService, dspController) }
         }
         scope.launch {
+            var id = 0L
+            var startedAt = 0L
+            var listened = 0L
+            while (true) {
+                val now = player.currentMediaItem?.mediaId?.toLongOrNull() ?: 0L
+                if (now != id) {
+                    if (id != 0L) com.aurelia.player.media.PlayLog.add(this@AureliaPlaybackService,
+                        com.aurelia.player.media.Play(startedAt, id, listened))
+                    id = now
+                    startedAt = System.currentTimeMillis()
+                    listened = 0L
+                }
+                if (player.isPlaying) listened += 1000
+                kotlinx.coroutines.delay(1000)
+            }
+        }
+        scope.launch {
             var ticks = 0
             while (true) {
                 if (player.isPlaying) {

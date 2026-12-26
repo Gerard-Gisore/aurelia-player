@@ -84,6 +84,13 @@ object AureliaUiPrefs {
     var spotifyWebConnected by mutableStateOf(false)
     var lyricsTranslateLang by mutableStateOf("en")
     var userName by mutableStateOf("")
+    var showStatusBar by mutableStateOf(false)
+
+    /** Re-reads everything, e.g. after restoring a backup. */
+    fun reload(context: Context) {
+        loaded = false
+        ensureLoaded(context)
+    }
 
     fun ensureLoaded(context: Context) {
         if (loaded) return
@@ -113,6 +120,7 @@ object AureliaUiPrefs {
         ytMusicHelperEnabled = p.getBoolean("yt_music_helper", false)
         autoEnrichEnabled = p.getBoolean("auto_enrich", true)
         spotifyWebConnected = p.getBoolean("spotify_web_connected", false)
+        showStatusBar = p.getBoolean("show_status_bar", false)
         userName = p.getString("user_name", "").orEmpty()
         lyricsTranslateLang = p.getString("lyrics_translate_lang", "en").orEmpty().ifBlank { "en" }
     }
@@ -139,6 +147,7 @@ object AureliaUiPrefs {
             .putBoolean("spotify_web_connected", spotifyWebConnected)
             .putString("lyrics_translate_lang", lyricsTranslateLang)
             .putString("user_name", userName.trim())
+            .putBoolean("show_status_bar", showStatusBar)
             .apply()
     }
 

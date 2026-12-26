@@ -1,5 +1,6 @@
 package com.aurelia.player.ui
 
+import androidx.compose.foundation.horizontalScroll
 import android.content.res.Configuration
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -156,6 +157,7 @@ fun AureliaNowPlaying(
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
 
+    var storyOpen by remember { mutableStateOf(false) }
     var showLyrics by remember { mutableStateOf(startWithLyrics) }
     var showManualSearch by remember { mutableStateOf(false) }
     var seekDrag by remember { mutableStateOf<Float?>(null) }
@@ -239,8 +241,9 @@ fun AureliaNowPlaying(
             library.filter { it.id != track.id && (it.artist == track.artist || (track.genre.isNotBlank() && it.genre == track.genre)) }
                 .shuffled().take(20)
         }
+        if (storyOpen) StorySheet(viewModel, track) { storyOpen = false }
         androidx.compose.foundation.lazy.LazyColumn(
-            modifier = Modifier.fillMaxSize().swipeDownToClose(onClose),
+            modifier = Modifier.fillMaxSize().swipeDownToClose { if (showLyrics) showLyrics = false else onClose() },
             userScrollEnabled = !showLyrics
         ) {
             item {
@@ -368,7 +371,8 @@ fun AureliaNowPlaying(
                             onShuffle = { viewModel.toggleShuffle() },
                             onRepeat = { viewModel.cycleRepeat() },
                             onFavorite = { viewModel.toggleFavorite(track) },
-                            onOpenArtist = { onClose(); openedArtist = track.artist },
+                            onOpenArtist = { name -> onClose(); openedArtist = name },
+                            onOpenStory = { storyOpen = true },
                             onOpenAlbum = { onClose(); openedAlbum = track.album }
                         )
                     }
@@ -486,7 +490,8 @@ fun AureliaNowPlaying(
                                 onShuffle = { viewModel.toggleShuffle() },
                                 onRepeat = { viewModel.cycleRepeat() },
                                 onFavorite = { viewModel.toggleFavorite(track) },
-                                onOpenArtist = { onClose(); openedArtist = track.artist },
+                                onOpenArtist = { name -> onClose(); openedArtist = name },
+                                onOpenStory = { storyOpen = true },
                                 onOpenAlbum = { onClose(); openedAlbum = track.album }
                             )
                         }
@@ -656,7 +661,8 @@ private fun NowPlayingControlsBlock(
     onShuffle: () -> Unit,
     onRepeat: () -> Unit,
     onFavorite: () -> Unit,
-    onOpenArtist: () -> Unit,
+    onOpenArtist: (String) -> Unit,
+    onOpenStory: () -> Unit,
     onOpenAlbum: () -> Unit
 ) {
     val accent = LocalAdaptiveAccent.current
@@ -673,6 +679,7 @@ private fun NowPlayingControlsBlock(
         ) {
             Column(Modifier.weight(1f)) {
                 Text(
+                    modifier = Modifier.clickable(onClick = onOpenStory),
                     text = track.title,
                     color = AureliaPalette.inkPrimary,
                     fontSize = 20.sp,
@@ -681,15 +688,15 @@ private fun NowPlayingControlsBlock(
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(Modifier.height(2.dp))
-                Text(
-                    text = "${track.artist}  ›",
-                    color = accent,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.clickable(onClick = onOpenArtist)
-                )
+                Row(Modifier.horizontalScroll(rememberScrollState())) {
+                    artistsOf(track).forEachIndexed { index, name ->
+                        Text(
+                            (if (index > 0) ",  " else "") + name,
+                            color = AureliaPalette.inkSecondary, fontSize = 15.sp, maxLines = 1,
+                            modifier = Modifier.clickable { onOpenArtist(name) }
+                        )
+                    }
+                }
             }
             LiquidGlassButton(onClick = onFavorite, size = 42.dp) {
                 Icon(
@@ -817,11 +824,15 @@ private fun SyncedLyricsPanel(
 
     LaunchedEffect(isUserDragging) {
         if (isUserDragging) autoFollow = false
+        else if (!autoFollow) {
+            kotlinx.coroutines.delay(4000)
+            autoFollow = true
+        }
     }
 
     LaunchedEffect(activeIdx, autoFollow, track.id) {
         if (autoFollow && activeIdx >= 0 && lines.isNotEmpty()) {
-            listState.animateScrollToItem(index = max(0, activeIdx - 2))
+            listState.animateScrollToItem(index = activeIdx, scrollOffset = -listState.layoutInfo.viewportSize.height * 2 / 5)
         }
     }
 

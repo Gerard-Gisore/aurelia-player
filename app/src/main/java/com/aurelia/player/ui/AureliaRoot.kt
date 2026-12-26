@@ -1,5 +1,6 @@
 package com.aurelia.player.ui
 
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -165,7 +166,11 @@ fun AureliaRoot(viewModel: PlayerViewModel) {
 
     LaunchedEffect(openPlayerRequest, currentTrack?.id) {
         val where = openPlayerRequest
-        if (where == "recs") { activeTab = AppTab.HOME; openPlayerRequest = null }
+        if (where == "downloads") { downloadsRequest = true; openPlayerRequest = null }
+        else if (where == "search" || where == "favorites") {
+            requestedLibraryFilter = if (where == "favorites") "Favorites" else "Songs"
+            activeTab = AppTab.LIBRARY; openPlayerRequest = null
+        } else if (where == "recs") { activeTab = AppTab.HOME; openPlayerRequest = null }
         else if (where == "added") {
             viewModel.showRecentlyAdded(); requestedLibraryFilter = "Songs"; activeTab = AppTab.LIBRARY; openPlayerRequest = null
         } else if (where == "afternoon") {
@@ -206,7 +211,18 @@ fun AureliaRoot(viewModel: PlayerViewModel) {
             AmbientBackdrop(currentTrack = currentTrack, accent = accent, profile = profile)
 
             Column(modifier = Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
-                Box(modifier = Modifier.weight(1f)) {
+                var tabDrag by remember { mutableFloatStateOf(0f) }
+                Box(modifier = Modifier.weight(1f).pointerInput(activeTab) {
+                    // Library swipes its own sections and the equalizer needs its drags.
+                    if (activeTab != AppTab.LIBRARY && activeTab.name != "EQ") detectHorizontalDragGestures(
+                        onDragStart = { tabDrag = 0f },
+                        onDragEnd = {
+                            val step = if (tabDrag < -160f) 1 else if (tabDrag > 160f) -1 else 0
+                            val tabs = AppTab.entries
+                            activeTab = tabs[(tabs.indexOf(activeTab) + step).coerceIn(0, tabs.lastIndex)]
+                        }
+                    ) { _, amount -> tabDrag += amount }
+                }) {
                     AnimatedContent(
                         targetState = activeTab,
                         transitionSpec = { fadeIn(tween(170)) togetherWith fadeOut(tween(120)) },
@@ -313,6 +329,10 @@ fun AureliaRoot(viewModel: PlayerViewModel) {
             ) {
                 AureliaQueue(viewModel = viewModel, onClose = { showQueue = false })
             }
+            aiOnlineMix?.let { MixSheet(it, viewModel) { aiOnlineMix = null } }
+            if (downloadsRequest) DownloadsSheet(viewModel) { downloadsRequest = false }
+            actionTrack?.let { TrackActionSheet(viewModel, it) { actionTrack = null } }
+            ToastHost()
             if (sleepSheetRequest) SleepTimerSheet(viewModel) { sleepSheetRequest = false }
             SplashOverlay()
 
@@ -663,7 +683,7 @@ private fun LibraryScreen(
             Spacer(Modifier.height(10.dp))
 
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(listOf("Songs", "Albums", "Artists", "Playlists", "Genres", "Folders", "Favorites")) { label ->
+                items(listOf("Songs", "Albums", "Artists", "Playlists", "Genres", "Countries", "Folders", "Favorites")) { label ->
                     LiquidGlassCapsule(
                         selected = filter == label,
                         onClick = { filter = label; selectedIds = emptySet() }
@@ -692,13 +712,30 @@ private fun LibraryScreen(
         }
 
         // Content List / Grid
+        val libraryState = androidx.compose.foundation.lazy.rememberLazyListState()
+        var shownSort by rememberSaveable { mutableStateOf(sort.label) }
+        LaunchedEffect(sort) {
+            if (shownSort != sort.label) { shownSort = sort.label; libraryState.scrollToItem(0) }
+        }
+        val sections = listOf("Songs", "Albums", "Artists", "Playlists", "Genres", "Countries", "Folders", "Favorites")
+        var dragged by remember { mutableFloatStateOf(0f) }
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            state = libraryState,
+            modifier = Modifier.fillMaxSize().pointerInput(Unit) {
+                detectHorizontalDragGestures(
+                    onDragStart = { dragged = 0f },
+                    onDragEnd = {
+                        val step = if (dragged < -120f) 1 else if (dragged > 120f) -1 else 0
+                        filter = sections[(sections.indexOf(filter) + step).coerceIn(0, sections.lastIndex)]
+                    }
+                ) { _, amount -> dragged += amount }
+            },
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(if (filter == "Songs" || filter == "Favorites") 0.dp else 10.dp)
         ) {
             when (filter) {
                 "Playlists" -> {
+                    item { PlaylistImport(viewModel) }
                     if (playlists.isEmpty()) {
                         item {
                             LiquidGlassPanel(modifier = Modifier.fillMaxWidth(), tier = GlassTier.SUBTLE, contentPadding = PaddingValues(24.dp)) {
@@ -798,6 +835,7 @@ private fun LibraryScreen(
                     }
                 }
 
+                "Countries" -> item { CountriesSection(viewModel) }
                 "Genres", "Folders" -> {
                     val grouped = tracks.groupBy { if (filter == "Genres") it.genre else it.folder }
                         .entries.sortedByDescending { it.value.size }
@@ -847,6 +885,7 @@ private fun LibraryScreen(
                 }
             }
             item { Spacer(Modifier.height(14.dp)) }
+            item { if (query.isNotBlank()) OnlineSearchResults(query, viewModel) }
         }
     }
 }
@@ -1130,6 +1169,15 @@ private fun SettingsScreen(viewModel: PlayerViewModel) {
                 label = { Text("Your name (used by the app and AI DJ)") }, singleLine = true, modifier = Modifier.fillMaxWidth()
             )
         }
+        item {
+            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                Text("Show the phone's status bar", color = AureliaPalette.inkPrimary)
+                androidx.compose.material3.Switch(AureliaUiPrefs.showStatusBar, {
+                    AureliaUiPrefs.showStatusBar = it; AureliaUiPrefs.persist(context) })
+            }
+        }
+        item { BackupPanel(viewModel) }
+        item { LyricsExport(viewModel) }
         item { DownloadSettingsPanel(viewModel) }
 
         // Auto Metadata & Lyrics Sync (v3.4.0)

@@ -38,6 +38,8 @@ import java.util.Locale
 import kotlin.math.*
 
 var sleepSheetRequest by mutableStateOf(false)
+var downloadsRequest by mutableStateOf(false)
+var aiOnlineMix by mutableStateOf<OnlineMix?>(null)
 
 @Composable
 private fun Pill(text: String, selected: Boolean = false, onClick: () -> Unit) {
@@ -124,12 +126,15 @@ fun SleepTimerSheet(viewModel: PlayerViewModel, onClose: () -> Unit) {
 @Composable
 fun MixSheet(mix: OnlineMix, viewModel: PlayerViewModel, onClose: () -> Unit) {
     val context = LocalContext.current
+    val library by viewModel.allTracks.collectAsState()
+    // Songs you already have (or have just downloaded) drop out of the list.
+    val missing = remember(mix, library) { mix.tracks.filter { viewModel.findLocalMatch(it.artist, it.title) == null } }
     Sheet(viewModel, onClose) {
         Heading(mix.title)
-        Pill("Download all ${mix.tracks.size}", true) {
-            mix.tracks.forEach { InternetMusicService.openInYtDlp(context, it.artist, it.title) }
+        Pill("Download all ${missing.size}", true) {
+            missing.forEach { InternetMusicService.openInYtDlp(context, it.artist, it.title) }
         }
-        mix.tracks.forEach { item ->
+        missing.forEach { item ->
             val local = viewModel.findLocalMatch(item.artist, item.title)
             OnlineTrackGlassRow(item = item, inLibrary = local != null, onClick = {
                 if (local != null) viewModel.playTrack(local, listOf(local))
@@ -171,21 +176,9 @@ fun HomeExtras(viewModel: PlayerViewModel) {
                 }
             }
         }
-        val plays = tracks.sumOf { it.playCount.toLong() }
-        if (plays > 0) {
-            val hours = tracks.sumOf { it.playCount * it.durationMs } / 3_600_000f
-            val top = tracks.filter { it.playCount > 0 }.groupBy { it.artist }
-                .mapValues { e -> e.value.sumOf { it.playCount.toLong() } }.entries.sortedByDescending { it.value }.take(5)
-            Heading("Listening stats")
-            LiquidGlassPanel(Modifier.fillMaxWidth(), tier = GlassTier.SURFACE) {
-                Text("$plays plays • about ${"%.1f".format(hours)} hours", color = AureliaPalette.inkPrimary, fontWeight = FontWeight.Bold)
-                top.forEach { (artist, n) ->
-                    Spacer(Modifier.height(8.dp))
-                    Text("$artist • $n", color = AureliaPalette.inkSecondary, fontSize = 12.sp)
-                    LinearProgressIndicator(progress = { n.toFloat() / top.first().value }, modifier = Modifier.fillMaxWidth())
-                }
-            }
-        }
+        GenreCharts(viewModel)
+        StatsCard(viewModel)
+        HomeShelves(viewModel)
     }
 }
 

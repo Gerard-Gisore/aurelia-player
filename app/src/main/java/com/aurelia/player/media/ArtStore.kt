@@ -114,6 +114,32 @@ object ArtStore {
         }
     }.getOrDefault(emptyList())
 
+    private fun items(url: String): List<OnlineTrackItem> {
+        val d = getJson(url).getJSONArray("data")
+        return (0 until d.length()).map { i ->
+            val o = d.getJSONObject(i)
+            OnlineTrackItem("dz_${o.getLong("id")}", o.getString("title"), o.getJSONObject("artist").getString("name"),
+                artworkUrl = o.optJSONObject("album")?.optString("cover_big"))
+        }
+    }
+
+    fun search(query: String): List<OnlineTrackItem> = runCatching {
+        items("https://api.deezer.com/search?limit=12&q=" + URLEncoder.encode(query, "UTF-8"))
+    }.getOrDefault(emptyList())
+
+    /** Deezer's radio for this exact artist: songs in the same style. Saved for offline. */
+    fun radio(c: Context, artist: String, online: Boolean): List<OnlineTrackItem> {
+        val k = "radio_" + key(primary(artist))
+        val saved = MixCodec.decode(prefs(c).getString(k, "[]").orEmpty()).firstOrNull()?.tracks.orEmpty()
+        if (!online) return saved
+        val fresh = runCatching {
+            items("https://api.deezer.com/artist/${findArtist(artist)!!.getLong("id")}/radio?limit=25")
+        }.getOrDefault(emptyList())
+        if (fresh.isEmpty()) return saved
+        prefs(c).edit().putString(k, MixCodec.encode(listOf(OnlineMix("radio", fresh)))).apply()
+        return fresh
+    }
+
     fun albumTracks(album: RelatedAlbum): List<OnlineTrackItem> = runCatching {
         val d = getJson("https://api.deezer.com/album/${album.id}/tracks?limit=50").getJSONArray("data")
         (0 until d.length()).map { i ->

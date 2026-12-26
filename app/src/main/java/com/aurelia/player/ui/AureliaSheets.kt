@@ -1,5 +1,7 @@
 package com.aurelia.player.ui
 
+import com.aurelia.player.ui.glass.LiquidGlassPanel
+import com.aurelia.player.ui.glass.GlassTier
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -71,7 +73,7 @@ fun Modifier.swipeDownToClose(onClose: () -> Unit): Modifier {
     val close by rememberUpdatedState(onClose)
     val scope = rememberCoroutineScope()
     fun settle(velocity: Float) {
-        if (offset > limit || (offset > 0f && velocity > 1800f)) close()
+        if (offset > limit || (offset > 0f && velocity > 1800f)) { close(); offset = 0f }
         else scope.launch { animate(offset, 0f) { v, _ -> offset = v } }
     }
     val connection = remember {
@@ -109,13 +111,19 @@ fun SheetBox(viewModel: PlayerViewModel, onClose: () -> Unit, content: @Composab
     val view = LocalView.current
     SideEffect {
         (view.parent as? DialogWindowProvider)?.window?.let {
-            WindowCompat.getInsetsController(it, view).isAppearanceLightStatusBars = lightMode
+            val bars = WindowCompat.getInsetsController(it, view)
+            bars.isAppearanceLightStatusBars = lightMode
+            if (!AureliaUiPrefs.showStatusBar) bars.hide(androidx.core.view.WindowInsetsCompat.Type.statusBars())
         }
     }
     val track by viewModel.currentTrack.collectAsState()
     val playing by viewModel.isPlaying.collectAsState()
     Column(Modifier.fillMaxSize().swipeDownToClose(onClose).background(AureliaPalette.backgroundBase)) {
-        Box(Modifier.weight(1f).fillMaxWidth(), content = content)
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            SheetBackdrop(track?.uri)
+            content()
+            ToastHost()
+        }
         track?.let { t ->
             fun open(where: String) { openPlayerRequest = where; onClose() }
             Column(Modifier.navigationBarsPadding().padding(horizontal = 14.dp, vertical = 4.dp)) {
@@ -223,11 +231,30 @@ fun RelatedAlbumsRow(artist: String, viewModel: PlayerViewModel) {
     }
     open?.let { a ->
         var list by remember(a.id) { mutableStateOf<List<OnlineTrackItem>?>(null) }
-        LaunchedEffect(a.id, online) { if (online) list = withContext(Dispatchers.IO) { ArtStore.albumTracks(a) } }
+        var about by remember(a.id) { mutableStateOf("") }
+        var expanded by remember(a.id) { mutableStateOf(false) }
+        LaunchedEffect(a.id, online) {
+            about = viewModel.about("${a.title} | ${a.artist} album")
+            if (online) list = withContext(Dispatchers.IO) { ArtStore.albumTracks(a) }
+        }
         FullSheet(a.title, viewModel, { open = null }) {
-            if (!online) LiquidGlassCapsule(selected = false, onClick = {}) {
-                Text("Connect to the internet to view recommended songs", color = AureliaPalette.inkPrimary, fontSize = 12.sp)
-            } else list?.let { TrackRows(it, viewModel) } ?: CircularProgressIndicator()
+            LiquidGlassPanel(Modifier.fillMaxWidth(), cornerRadius = 30.dp, tier = GlassTier.PROMINENT) {
+                AsyncImage(model = a.coverPath?.let(::File), contentDescription = a.title, contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(220.dp).align(Alignment.CenterHorizontally).clip(RoundedCornerShape(26.dp)))
+                Spacer(Modifier.height(10.dp))
+                Text(a.artist, color = AureliaPalette.inkPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.align(Alignment.CenterHorizontally))
+                list?.let { Text("${it.size} tracks", color = AureliaPalette.inkSecondary, fontSize = 12.sp,
+                    modifier = Modifier.align(Alignment.CenterHorizontally)) }
+            }
+            if (about.isNotBlank()) LiquidGlassPanel(Modifier.fillMaxWidth().clickable { expanded = !expanded }, tier = GlassTier.SURFACE) {
+                Text("About this album", color = AureliaPalette.inkPrimary, fontWeight = FontWeight.Bold)
+                Text(about, color = AureliaPalette.inkSecondary, fontSize = 13.sp,
+                    maxLines = if (expanded) Int.MAX_VALUE else 5, overflow = TextOverflow.Ellipsis)
+            }
+            Text("Songs", color = AureliaPalette.inkPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            if (!online) Text("Connect to the internet to view recommended songs", color = AureliaPalette.inkSecondary, fontSize = 13.sp)
+            else list?.let { TrackRows(it, viewModel) } ?: CircularProgressIndicator()
         }
     }
 }

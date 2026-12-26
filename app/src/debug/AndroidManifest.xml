@@ -1,12 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Merged into the main manifest for debug builds (what the GitHub workflow builds). -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <application>
+    <application
+        android:icon="@mipmap/ic_aurelia_glass"
+        android:roundIcon="@mipmap/ic_aurelia_glass"
+        tools:replace="android:icon,android:roundIcon">
         <service
             android:name="com.aurelia.player.media.AureliaDownloadService"
             android:exported="false"

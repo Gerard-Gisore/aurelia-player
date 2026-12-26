@@ -128,7 +128,7 @@ class AureliaWidgetProvider : AppWidgetProvider() {
         private fun glass(base: Int): Bitmap {
             val out = Bitmap.createBitmap(360, 360, Bitmap.Config.ARGB_8888)
             val canvas = android.graphics.Canvas(out)
-            fun dim(f: Float) = android.graphics.Color.argb(235, (android.graphics.Color.red(base) * f).toInt(),
+            fun dim(f: Float) = android.graphics.Color.argb(165, (android.graphics.Color.red(base) * f).toInt(),
                 (android.graphics.Color.green(base) * f).toInt(), (android.graphics.Color.blue(base) * f).toInt())
             val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
             paint.shader = android.graphics.LinearGradient(0f, 0f, 360f, 360f, dim(0.6f), dim(0.3f), android.graphics.Shader.TileMode.CLAMP)
@@ -224,6 +224,11 @@ class AureliaWidgetProvider : AppWidgetProvider() {
             views.setPendingIntentTemplate(R.id.widget_list, PendingIntent.getBroadcast(context, 13,
                 Intent(context, AureliaWidgetProvider::class.java).setAction(ACTION_PLAY),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE))
+            listOf(R.id.widget_tab_queue to TAB_QUEUE, R.id.widget_tab_fav to TAB_FAV, R.id.widget_tab_recent to TAB_RECENT)
+                .forEach { (view, tab) ->
+                    val on = (WidgetState.tab ?: TAB_QUEUE) == tab
+                    views.setInt(view, "setBackgroundColor", if (on) 0x55FFFFFF else 0)
+                }
             manager.updateAppWidget(widgetId, views)
         }
     }

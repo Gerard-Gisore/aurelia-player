@@ -1,5 +1,6 @@
 package com.aurelia.player.ui
 
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -568,10 +569,11 @@ fun HomeScreen(
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun HomeTrackCard(track: Track, onClick: () -> Unit) {
     LiquidGlassPanel(
-        modifier = Modifier.width(142.dp).clickable(onClick = onClick),
+        modifier = Modifier.width(142.dp).combinedClickable(onClick = onClick, onLongClick = { actionTrack = track }),
         cornerRadius = 20.dp,
         contentPadding = PaddingValues(10.dp),
         tier = GlassTier.SURFACE

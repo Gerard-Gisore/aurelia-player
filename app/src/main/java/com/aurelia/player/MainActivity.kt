@@ -75,10 +75,11 @@ class MainActivity : ComponentActivity() {
             val base = if (light) androidx.compose.material3.lightColorScheme() else androidx.compose.material3.darkColorScheme()
             androidx.compose.material3.MaterialTheme(colorScheme = base.copy(
                 primary = ink, onSurface = ink, onSurfaceVariant = ink, surface = panel,
-                surfaceContainerHigh = panel
-                , surfaceContainer = panel.copy(alpha = 0.94f), surfaceContainerHighest = panel
+                surfaceContainerHigh = if (com.aurelia.player.ui.lightMode) androidx.compose.ui.graphics.Color(0xF2DCEBFF) else androidx.compose.ui.graphics.Color(0xF217367A),
+                surfaceContainer = if (com.aurelia.player.ui.lightMode) androidx.compose.ui.graphics.Color(0xF2DCEBFF) else androidx.compose.ui.graphics.Color(0xF017367A),
+                surfaceContainerHighest = panel
             ),
-                shapes = androidx.compose.material3.Shapes(extraSmall = androidx.compose.foundation.shape.RoundedCornerShape(22.dp)),
+                shapes = androidx.compose.material3.Shapes(extraSmall = androidx.compose.foundation.shape.RoundedCornerShape(22.dp), extraLarge = androidx.compose.foundation.shape.RoundedCornerShape(36.dp)),
                 typography = aureliaTypography()
             ) {
                 val show = com.aurelia.player.ui.AureliaUiPrefs.showStatusBar

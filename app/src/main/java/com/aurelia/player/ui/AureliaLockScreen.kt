@@ -1,0 +1,191 @@
+package com.aurelia.player.ui
+
+import android.content.ComponentName
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.provider.Settings
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.media3.common.MediaItem
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import coil.compose.AsyncImage
+import com.aurelia.player.audio.AureliaPlaybackService
+import com.aurelia.player.media.EmbeddedArtRequest
+import com.aurelia.player.ui.glass.GlassTier
+import com.aurelia.player.ui.glass.LiquidGlassButton
+import com.aurelia.player.ui.glass.LiquidGlassPanel
+import com.aurelia.player.widget.WidgetState
+import kotlinx.coroutines.delay
+
+/** Shown over the phone's lock screen while music plays. Swipe up to leave. */
+class AureliaLockActivity : ComponentActivity() {
+    private var player by mutableStateOf<MediaController?>(null)
+    private var future: com.google.common.util.concurrent.ListenableFuture<MediaController>? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (android.os.Build.VERSION.SDK_INT >= 27) setShowWhenLocked(true)
+        else window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
+        AureliaUiPrefs.ensureLoaded(this)
+        val token = SessionToken(this, ComponentName(this, AureliaPlaybackService::class.java))
+        val connecting = MediaController.Builder(this, token).buildAsync()
+        future = connecting
+        connecting.addListener({ player = runCatching { connecting.get() }.getOrNull() }, ContextCompat.getMainExecutor(this))
+        setContent { LockScreen(player) { finish() } }
+    }
+
+    override fun onDestroy() {
+        future?.let { MediaController.releaseFuture(it) }
+        super.onDestroy()
+    }
+}
+
+private data class NowState(
+    val item: MediaItem? = null, val playing: Boolean = false, val lyric: String = "",
+    val queue: List<Pair<Int, String>> = emptyList()
+)
+
+@Composable
+private fun LockScreen(player: MediaController?, onClose: () -> Unit) {
+    var now by remember { mutableStateOf(NowState()) }
+    LaunchedEffect(player) {
+        val p = player ?: return@LaunchedEffect
+        while (true) {
+            val start = p.currentMediaItemIndex + 1
+            now = NowState(
+                p.currentMediaItem, p.isPlaying, WidgetState.lyricBlock,
+                (start until minOf(p.mediaItemCount, start + 20)).map { i ->
+                    val m = p.getMediaItemAt(i).mediaMetadata
+                    i to "${m.title ?: ""}  ·  ${m.artist ?: ""}"
+                }
+            )
+            delay(500)
+        }
+    }
+    var drag by remember { mutableFloatStateOf(0f) }
+    val uri = now.item?.localConfiguration?.uri?.toString()
+
+    Box(
+        Modifier.fillMaxSize().background(Color(0xFF06143A)).pointerInput(Unit) {
+            detectVerticalDragGestures(
+                onDragStart = { drag = 0f },
+                onDragEnd = { if (drag < -200f) onClose() }
+            ) { _, amount -> drag += amount }
+        }
+    ) {
+        if (uri != null) AsyncImage(model = EmbeddedArtRequest(uri), contentDescription = null,
+            contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().blur(36.dp), alpha = 0.7f)
+        Box(Modifier.fillMaxSize().background(Color(0x66040C28)))
+        LiquidChrome()
+        Column(
+            Modifier.fillMaxSize().systemBarsPadding().readableWidth(600.dp).padding(18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            val meta = now.item?.mediaMetadata
+            if (uri != null && !isShortScreen()) Box(Modifier.size(220.dp)) {
+                SavedCover(uri)
+                AsyncImage(model = EmbeddedArtRequest(uri), contentDescription = "Cover",
+                    contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            }
+            Text(meta?.title?.toString().orEmpty(), color = AureliaPalette.inkPrimary, fontSize = 24.sp,
+                fontFamily = DisplayFont, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(meta?.artist?.toString().orEmpty(), color = artistInk(), fontSize = 15.sp, maxLines = 1)
+            if (now.lyric.isNotBlank()) LiquidGlassPanel(Modifier.fillMaxWidth(), cornerRadius = 28.dp, tier = GlassTier.PROMINENT) {
+                Text(now.lyric, color = AureliaPalette.inkPrimary, fontSize = 15.sp, textAlign = TextAlign.Center,
+                    maxLines = 6, modifier = Modifier.fillMaxWidth())
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(22.dp), verticalAlignment = Alignment.CenterVertically) {
+                LiquidGlassButton(onClick = { player?.seekToPrevious() }, size = 60.dp, dome = true) {
+                    Text("◀◀", color = Color(0xFF12336F), fontSize = 14.sp)
+                }
+                LiquidGlassButton(
+                    onClick = { player?.let { if (it.isPlaying) it.pause() else it.play() } },
+                    size = 76.dp, highlighted = true
+                ) { Text(if (now.playing) "❚❚" else "▶", color = Color.White, fontSize = 22.sp) }
+                LiquidGlassButton(onClick = { player?.seekToNext() }, size = 60.dp, dome = true) {
+                    Text("▶▶", color = Color(0xFF12336F), fontSize = 14.sp)
+                }
+            }
+            LiquidGlassPanel(Modifier.fillMaxWidth().weight(1f), cornerRadius = 28.dp, tier = GlassTier.SURFACE) {
+                Text("Up next", color = activeInk(), fontWeight = FontWeight.Bold)
+                LazyColumn {
+                    items(now.queue.size) { k ->
+                        val (index, label) = now.queue[k]
+                        Text(label, color = AureliaPalette.inkPrimary, fontSize = 13.sp, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth().clickable { player?.seekTo(index, 0L); player?.play() }
+                                .padding(vertical = 8.dp))
+                    }
+                }
+            }
+            Text("Swipe up to close", color = AureliaPalette.inkSecondary, fontSize = 11.sp)
+        }
+    }
+}
+
+@Composable
+fun LockScreenSettings() {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("aurelia_lock", 0) }
+    var on by remember { mutableStateOf(prefs.getBoolean("on", false)) }
+    LiquidGlassPanel(Modifier.fillMaxWidth(), cornerRadius = 22.dp, tier = GlassTier.SURFACE) {
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Aurelia lock screen", color = AureliaPalette.inkPrimary, fontWeight = FontWeight.Bold)
+                Text("Artwork, lyrics and queue when the screen turns off during playback. Needs \"Display over other apps\".",
+                    color = AureliaPalette.inkSecondary, fontSize = 12.sp)
+            }
+            Switch(on, { value ->
+                on = value
+                prefs.edit().putBoolean("on", value).apply()
+                if (value && !Settings.canDrawOverlays(context)) runCatching {
+                    context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:" + context.packageName)))
+                }
+            })
+        }
+    }
+}
+
+/** Songs the AI added to a playlist that are not on the phone yet. */
+@Composable
+fun PendingSongs(viewModel: PlayerViewModel, playlistName: String) {
+    val context = LocalContext.current
+    val tracks by viewModel.allTracks.collectAsState()
+    val pending = remember(tracks, playlistName) { viewModel.pendingSongs(playlistName) }
+    if (pending.isEmpty()) return
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Waiting to be downloaded", color = AureliaPalette.inkPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        Text("Playback skips these until they're on your phone.", color = AureliaPalette.inkSecondary, fontSize = 12.sp)
+        pending.forEach { item ->
+            OnlineTrackGlassRow(item = item, inLibrary = false, onClick = {
+                com.aurelia.player.media.InternetMusicService.openInYtDlp(context, item.artist, item.title)
+            })
+        }
+    }
+}

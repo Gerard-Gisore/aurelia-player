@@ -1,5 +1,6 @@
 package com.aurelia.player.ui
 
+import androidx.compose.foundation.combinedClickable
 import com.aurelia.player.ui.glass.liquid3d
 import com.aurelia.player.ui.glass.recordBackdrop
 import com.aurelia.player.ui.glass.LocalBackdropLayer
@@ -253,7 +254,7 @@ fun AureliaNowPlaying(
         if (storyOpen) StorySheet(viewModel, track) { storyOpen = false }
         androidx.compose.runtime.CompositionLocalProvider(LocalBackdropLayer provides playerBackdrop) {
         androidx.compose.foundation.lazy.LazyColumn(
-            modifier = Modifier.fillMaxSize().swipeDownToClose { if (showLyrics) showLyrics = false else onClose() },
+            modifier = Modifier.fillMaxSize().readableWidth(960.dp).swipeDownToClose { if (showLyrics) showLyrics = false else onClose() },
             userScrollEnabled = !showLyrics
         ) {
             item {
@@ -401,7 +402,18 @@ fun AureliaNowPlaying(
                             source = lyricsSource,
                             activeIdx = activeLyricIdx,
                             offsetMs = lyricsOffset,
-                            onSeek = { viewModel.seekTo((it + lyricsOffset).coerceAtLeast(0L)) },
+                            // Hold a line to pause; a single tap then resumes.
+                            onSeek = {
+                                if (!playing) viewModel.togglePlayPause()
+                                else viewModel.seekTo((it + lyricsOffset).coerceAtLeast(0L))
+                            },
+                            onHold = {
+                                if (playing) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    viewModel.togglePlayPause()
+                                    AureliaToast.show("Paused. Tap a line to resume")
+                                }
+                            },
                             onAdjustOffset = { viewModel.adjustLyricsOffset(it) },
                             onResetOffset = { viewModel.resetLyricsOffset() },
                             onFontSizeDelta = { delta ->
@@ -810,6 +822,7 @@ private fun NowPlayingControlsBlock(
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun SyncedLyricsPanel(
     track: Track,
@@ -822,6 +835,7 @@ private fun SyncedLyricsPanel(
     activeIdx: Int,
     offsetMs: Long,
     onSeek: (Long) -> Unit,
+    onHold: () -> Unit,
     onAdjustOffset: (Long) -> Unit,
     onResetOffset: () -> Unit,
     onFontSizeDelta: (Float) -> Unit,
@@ -950,10 +964,10 @@ private fun SyncedLyricsPanel(
                                     .fillMaxWidth()
                                     .animateContentSize()
                                     .clip(RoundedCornerShape(10.dp))
-                                    .clickable {
-                                        onSeek(line.timeMs)
-                                        autoFollow = true
-                                    }
+                                    .combinedClickable(
+                                        onClick = { onSeek(line.timeMs); autoFollow = true },
+                                        onLongClick = onHold
+                                    )
                                     .padding(vertical = 2.dp, horizontal = 4.dp)
                             ) {
                                 Text(

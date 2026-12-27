@@ -366,6 +366,7 @@ class PlayerViewModel @Inject constructor(
         viewModelScope.launch {
             com.aurelia.player.media.YtDlpDownloadManager.completed.collect { id ->
                 _rawTracks.value = applyEdits(scanner.scanTracks())
+                absorbPending()
                 val track = _rawTracks.value.firstOrNull { it.id == id } ?: return@collect
                 enrichTrack(track)
                 launch {
@@ -382,6 +383,33 @@ class PlayerViewModel @Inject constructor(
     }
 
     private var enrichJob: kotlinx.coroutines.Job? = null
+
+    private fun pendingPrefs() = getApplication<Application>().getSharedPreferences("aurelia_pending", 0)
+
+    fun pendingSongs(playlist: String): List<com.aurelia.player.media.OnlineTrackItem> =
+        com.aurelia.player.media.MixCodec.decode(pendingPrefs().getString(playlist, "[]").orEmpty())
+            .firstOrNull()?.tracks.orEmpty()
+
+    private fun savePending(playlist: String, songs: List<com.aurelia.player.media.OnlineTrackItem>) {
+        val mix = if (songs.isEmpty()) emptyList() else listOf(com.aurelia.player.media.OnlineMix(playlist, songs))
+        pendingPrefs().edit().putString(playlist, com.aurelia.player.media.MixCodec.encode(mix)).apply()
+    }
+
+    /** Moves songs that have since been downloaded into their playlists. */
+    private fun absorbPending() = viewModelScope.launch {
+        val names = pendingPrefs().all.keys
+        if (names.isEmpty()) return@launch
+        val lists = playlistDao.observeAll().first()
+        names.toList().forEach { name ->
+            val waiting = pendingSongs(name)
+            val found = waiting.mapNotNull { song -> findLocalMatch(song.artist, song.title)?.let { song to it } }
+            val list = lists.firstOrNull { it.name == name } ?: return@forEach
+            if (found.isEmpty()) return@forEach
+            val ids = list.trackIdsCsv.split(",").mapNotNull { it.toLongOrNull() }
+            addMultipleToPlaylist(list, found.map { it.second }.filter { it.id !in ids })
+            savePending(name, waiting - found.map { it.first }.toSet())
+        }
+    }
 
     private fun applyEdits(list: List<Track>): List<Track> {
         val edits = getApplication<Application>().getSharedPreferences("aurelia_tag_edits", 0)
@@ -439,6 +467,7 @@ class PlayerViewModel @Inject constructor(
             restoreNowPlaying()
             announceNewSongs()
             autoBackupIfDue()
+            absorbPending()
             com.aurelia.player.media.AureliaNotifier.schedule(getApplication())
             if (enrichJob?.isActive != true && AureliaUiPrefs.autoEnrichEnabled && _isOnline.value) enrichJob = viewModelScope.launch {
                 _rawTracks.value.filter { it.id !in _enrichedMeta.value }.take(150).forEach { t ->
@@ -700,7 +729,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     private val backupPrefs = listOf("aurelia_ui_prefs_v33", "aurelia_downloads", "aurelia_smart_rules",
-        "aurelia_translate_v1", "aurelia_countries", "aurelia_tag_edits", "aurelia_backup", "aurelia_about_v3", "aurelia_theme")
+        "aurelia_translate_v1", "aurelia_countries", "aurelia_tag_edits", "aurelia_backup", "aurelia_pending", "aurelia_lock", "aurelia_about_v3", "aurelia_theme")
 
     /** Songs are stored by artist and title so a backup also restores on another phone. */
     private fun songKey(t: Track) = "${t.artist}\u0001${t.title}".lowercase()
@@ -1232,7 +1261,8 @@ class PlayerViewModel @Inject constructor(
             val outside = reply.onlineSongs.filter { findLocalMatch(it.artist, it.title) == null }
             if (outside.isNotEmpty()) aiOnlineMix = com.aurelia.player.media.OnlineMix(
                 autoDraft?.name ?: "AI DJ picks to download", outside)
-            val finalText = if (autoDraft != null && verifiedIds.isNotEmpty()) {
+            val finalText = if (autoDraft != null && (verifiedIds.isNotEmpty() || outside.isNotEmpty())) {
+                savePending(autoDraft.name, outside)
                 createPlaylist(autoDraft.name, verifiedIds, autoDraft.category, autoDraft.description)
                 reply.text + "\n\nSaved playlist \"${autoDraft.name}\" (${verifiedIds.size} tracks) in Library → Playlists."
             } else {

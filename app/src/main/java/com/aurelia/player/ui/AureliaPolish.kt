@@ -148,7 +148,7 @@ fun SheetBackdrop(uri: String?) {
 @Composable
 private fun GlassDialog(onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        LiquidGlassPanel(Modifier.fillMaxWidth(0.92f).heightIn(max = 560.dp).swipeDownToClose(onClose), cornerRadius = 28.dp, tier = GlassTier.FLOATING) {
+        LiquidGlassPanel(Modifier.widthIn(max = 560.dp).fillMaxWidth(0.92f).heightIn(max = 560.dp).swipeDownToClose(onClose), cornerRadius = 28.dp, tier = GlassTier.FLOATING) {
             Column(Modifier.verticalScroll(rememberScrollState()), content = content)
         }
     }
@@ -173,7 +173,7 @@ fun AddSongsSheet(viewModel: PlayerViewModel, playlist: PlaylistEntity, onClose:
     val shown = tracks.filter { it.id !in inside && (query.isBlank() || "${it.title} ${it.artist} ${it.album}".contains(query, true)) }
 
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        LiquidGlassPanel(Modifier.fillMaxWidth(0.94f).fillMaxHeight(0.85f).swipeDownToClose(onClose), cornerRadius = 28.dp, tier = GlassTier.FLOATING) {
+        LiquidGlassPanel(Modifier.widthIn(max = 560.dp).fillMaxWidth(0.94f).fillMaxHeight(0.85f).swipeDownToClose(onClose), cornerRadius = 28.dp, tier = GlassTier.FLOATING) {
             OutlinedTextField(query, { query = it }, label = { Text("Search songs") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f)) {
                 items(shown.size) { i ->

@@ -242,6 +242,7 @@ class GeminiService @Inject constructor() {
             - Songs that are NOT in the library are welcome and expected when the user asks for hits, charts, holidays or music outside their library. Put every one of them in "onlineSongs" as {"title":"","artist":""}. For such a playlist give at least 20 songs in total.
             - Answer ANY request or question fully and naturally, music or not; the JSON is only the envelope for your reply.
             - When asked to DO something, add it to "actions": {"type":"play|shuffle|queue|pause|resume|next|sleep|favorite|download","query":"artist, title, album or genre","minutes":30}. Several are allowed. Use [] when nothing is asked.
+            - A playlist is not limited to the library: when it needs songs the listener does not own, still fill "createPlaylist" and put those songs in "onlineSongs". The app keeps them in the playlist as pending downloads.
             - Return strictly JSON:
             {"actions":[],"onlineSongs":[],"reply":"...","recommendedIds":[123,456],"suggestedPlaylistName":"Optional Name","createPlaylist":{"name":"Playlist Name","description":"Short vibe description","trackIds":[123,456]}}
             (Set "createPlaylist" to null if the user did not ask to create/build a playlist.)
@@ -305,7 +306,7 @@ class GeminiService @Inject constructor() {
                         }
                     }
                     cpIds.addAll(matching(cp, tracks).filterNot { it in cpIds })
-                    if (cpIds.isNotEmpty()) {
+                    if (cpIds.isNotEmpty() || (obj.optJSONArray("onlineSongs")?.length() ?: 0) > 0) {
                         draft = SmartPlaylistDraft(
                             name = cp.optString("name", obj.optString("suggestedPlaylistName", "AI Mix")),
                             description = cp.optString("description", "Created by Aurelia AI DJ"),

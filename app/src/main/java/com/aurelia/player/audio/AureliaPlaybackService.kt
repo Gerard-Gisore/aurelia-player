@@ -114,6 +114,9 @@ class AureliaPlaybackService : MediaSessionService() {
             }
         }
         publishWidget()
+        androidx.core.content.ContextCompat.registerReceiver(this, screenOff,
+            android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_OFF),
+            androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
 
         val openAppIntent = PendingIntent.getActivity(
             this,
@@ -133,6 +136,16 @@ class AureliaPlaybackService : MediaSessionService() {
 
     private fun button(name: String, icon: Int, cmd: SessionCommand) =
         CommandButton.Builder().setDisplayName(name).setIconResId(icon).setSessionCommand(cmd).build()
+
+    private val screenOff = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context, intent: android.content.Intent) {
+            val wanted = getSharedPreferences("aurelia_lock", MODE_PRIVATE).getBoolean("on", false)
+            if (wanted && mediaSession?.player?.isPlaying == true && android.provider.Settings.canDrawOverlays(context)) runCatching {
+                startActivity(android.content.Intent(context, com.aurelia.player.ui.AureliaLockActivity::class.java)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+        }
+    }
 
     private var lyricsFor: String? = null
     private var lines: List<Pair<Long, String>> = emptyList()
@@ -307,6 +320,7 @@ class AureliaPlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        runCatching { unregisterReceiver(screenOff) }
         PlaybackMemory.savePosition(this, player)
         scope.cancel()
         visualizerEngine.release()

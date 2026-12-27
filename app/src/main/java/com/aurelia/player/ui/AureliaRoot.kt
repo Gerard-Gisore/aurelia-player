@@ -1,5 +1,6 @@
 package com.aurelia.player.ui
 
+import androidx.compose.foundation.layout.displayCutoutPadding
 import com.aurelia.player.ui.glass.recordBackdrop
 import com.aurelia.player.ui.glass.LocalBackdropLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
@@ -223,9 +224,9 @@ fun AureliaRoot(viewModel: PlayerViewModel) {
                 AmbientBackdrop(currentTrack = currentTrack, accent = accent, profile = profile)
             }
 
-            Column(modifier = Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
+            Column(modifier = Modifier.fillMaxSize().statusBarsPadding().imePadding().displayCutoutPadding()) {
                 var tabDrag by remember { mutableFloatStateOf(0f) }
-                Box(modifier = Modifier.weight(1f).pointerInput(activeTab) {
+                Box(modifier = Modifier.weight(1f).readableWidth().pointerInput(activeTab) {
                     // Library swipes its own sections and the equalizer needs its drags.
                     if (activeTab != AppTab.LIBRARY && activeTab.name != "EQ") detectHorizontalDragGestures(
                         onDragStart = { tabDrag = 0f },
@@ -267,10 +268,11 @@ fun AureliaRoot(viewModel: PlayerViewModel) {
 
                 // Keep synced lyrics & mini player visible even while keyboard is open
                 currentTrack?.let { track ->
-                    FloatingLyricCard(
+                    // No room for the lyric line when the screen is short.
+                    if (!isShortScreen()) FloatingLyricCard(
                         track = track,
                         viewModel = viewModel,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+                        modifier = Modifier.readableWidth(600.dp).padding(horizontal = 14.dp, vertical = 2.dp),
                         onClick = { startWithLyrics = true; showNowPlaying = true }
                     )
                     var miniDragY by remember { mutableFloatStateOf(0f) }
@@ -295,7 +297,7 @@ fun AureliaRoot(viewModel: PlayerViewModel) {
                             onExpand = { startWithLyrics = false; showNowPlaying = true },
                             onToggle = { viewModel.togglePlayPause() },
                             onNext = { viewModel.next() },
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
+                            modifier = Modifier.readableWidth(600.dp).padding(horizontal = 14.dp, vertical = 5.dp)
                         )
                     }
                 }
@@ -305,6 +307,7 @@ fun AureliaRoot(viewModel: PlayerViewModel) {
                         activeTab = activeTab,
                         onSelect = { activeTab = it },
                         modifier = Modifier
+                            .readableWidth(600.dp)
                             .padding(horizontal = 14.dp)
                             .navigationBarsPadding()
                             .padding(bottom = 8.dp)
@@ -1201,6 +1204,7 @@ private fun SettingsScreen(viewModel: PlayerViewModel) {
                     AureliaUiPrefs.showStatusBar = it; AureliaUiPrefs.persist(context) })
             }
         }
+        item { LockScreenSettings() }
         item { BackupPanel(viewModel) }
         item { LyricsExport(viewModel) }
         item { DownloadSettingsPanel(viewModel) }

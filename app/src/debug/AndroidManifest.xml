@@ -7,6 +7,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <application
         android:icon="@mipmap/ic_aurelia_glass"
         android:roundIcon="@mipmap/ic_aurelia_glass"
@@ -20,5 +21,19 @@
             android:exported="false"
             android:permission="android.permission.BIND_REMOTEVIEWS" />
         <receiver android:name="com.aurelia.player.media.AureliaNotifier" android:exported="false" />
+        <!-- Rotate freely and resize without restarting the screen. -->
+        <activity
+            android:name="com.aurelia.player.MainActivity"
+            android:screenOrientation="fullUser"
+            android:resizeableActivity="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|density"
+            tools:replace="android:screenOrientation,android:resizeableActivity,android:configChanges" />
+        <activity
+            android:name="com.aurelia.player.ui.AureliaLockActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleInstance"
+            android:showWhenLocked="true"
+            android:taskAffinity="" />
     </application>
 </manifest>

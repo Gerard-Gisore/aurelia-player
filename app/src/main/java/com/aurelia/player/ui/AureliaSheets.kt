@@ -128,14 +128,14 @@ fun SheetBox(viewModel: PlayerViewModel, onClose: () -> Unit, content: @Composab
         }
         CompositionLocalProvider(LocalSheetBackdrop provides (wallpaper to view)) {
             Column(Modifier.fillMaxSize()) {
-                Box(Modifier.weight(1f).fillMaxWidth()) {
+                Box(Modifier.weight(1f).readableWidth()) {
                     content()
                     ToastHost()
                 }
                 track?.let { t ->
                     fun open(where: String) { openPlayerRequest = where; onClose() }
-                    Column(Modifier.navigationBarsPadding().padding(horizontal = 14.dp, vertical = 4.dp)) {
-                        FloatingLyricCard(track = t, viewModel = viewModel, onClick = { open("lyrics") })
+                    Column(Modifier.readableWidth(600.dp).navigationBarsPadding().padding(horizontal = 14.dp, vertical = 4.dp)) {
+                        if (!isShortScreen()) FloatingLyricCard(track = t, viewModel = viewModel, onClick = { open("lyrics") })
                         com.aurelia.player.ui.glass.LiquidGlassPanel(
                             Modifier.fillMaxWidth().clickable { open("player") }, cornerRadius = 30.dp,
                             tier = com.aurelia.player.ui.glass.GlassTier.FLOATING

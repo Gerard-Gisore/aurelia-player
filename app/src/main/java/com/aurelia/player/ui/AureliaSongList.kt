@@ -446,6 +446,7 @@ fun SongListScreen(
                         if (idx < displayed.lastIndex) LiquidGlassDivider(Modifier.padding(start = 70.dp, end = 12.dp))
                     }
                 }
+                if (playlistEntity != null) item { PendingSongs(viewModel, playlistEntity.name) }
                 item { SectionExtras(viewModel, list) }
                 item { Spacer(Modifier.height(36.dp)) }
             }

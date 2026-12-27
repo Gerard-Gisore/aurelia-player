@@ -160,7 +160,7 @@ fun TagEditorSheet(viewModel: PlayerViewModel, track: Track, onClose: () -> Unit
     }
 
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        LiquidGlassPanel(Modifier.fillMaxWidth(0.94f).swipeDownToClose(onClose), cornerRadius = 28.dp, tier = GlassTier.FLOATING) {
+        LiquidGlassPanel(Modifier.widthIn(max = 560.dp).fillMaxWidth(0.94f).swipeDownToClose(onClose), cornerRadius = 28.dp, tier = GlassTier.FLOATING) {
             Column(Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Edit tags", color = AureliaPalette.inkPrimary, fontSize = 20.sp, fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold)

@@ -419,7 +419,7 @@ fun TrackRowItem(
                 }
                 Text(
                     text = subtitle,
-                    color = AureliaPalette.inkSecondary,
+                    color = artistInk(),
                     fontSize = if (compact) 11.5.sp else 12.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis

@@ -123,6 +123,18 @@ object ArtStore {
         }
     }
 
+    /** Real title, artist, album, genre and year for a song, or empty when there is no confident match. */
+    fun songTags(label: String): Map<String, String> = runCatching {
+        val o = getJson("https://api.deezer.com/search?limit=1&q=" + URLEncoder.encode(label.replace(" - ", " "), "UTF-8"))
+            .getJSONArray("data").getJSONObject(0)
+        val title = o.getString("title")
+        if (!key(label).contains(key(title.substringBefore("(")))) return@runCatching emptyMap<String, String>()
+        val album = getJson("https://api.deezer.com/album/${o.getJSONObject("album").getLong("id")}")
+        mapOf("title" to title, "artist" to o.getJSONObject("artist").getString("name"), "album" to album.getString("title"),
+            "genre" to album.optJSONObject("genres")?.optJSONArray("data")?.optJSONObject(0)?.optString("name").orEmpty(),
+            "date" to album.optString("release_date").take(4)).filterValues { it.isNotBlank() }
+    }.getOrDefault(emptyMap())
+
     fun search(query: String): List<OnlineTrackItem> = runCatching {
         items("https://api.deezer.com/search?limit=12&q=" + URLEncoder.encode(query, "UTF-8"))
     }.getOrDefault(emptyList())

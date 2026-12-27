@@ -148,7 +148,7 @@ fun SheetBackdrop(uri: String?) {
 @Composable
 private fun GlassDialog(onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        LiquidGlassPanel(Modifier.fillMaxWidth(0.92f).heightIn(max = 560.dp), cornerRadius = 28.dp, tier = GlassTier.FLOATING) {
+        LiquidGlassPanel(Modifier.fillMaxWidth(0.92f).heightIn(max = 560.dp).swipeDownToClose(onClose), cornerRadius = 28.dp, tier = GlassTier.FLOATING) {
             Column(Modifier.verticalScroll(rememberScrollState()), content = content)
         }
     }
@@ -173,7 +173,7 @@ fun AddSongsSheet(viewModel: PlayerViewModel, playlist: PlaylistEntity, onClose:
     val shown = tracks.filter { it.id !in inside && (query.isBlank() || "${it.title} ${it.artist} ${it.album}".contains(query, true)) }
 
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        LiquidGlassPanel(Modifier.fillMaxWidth(0.94f).fillMaxHeight(0.85f), cornerRadius = 28.dp, tier = GlassTier.FLOATING) {
+        LiquidGlassPanel(Modifier.fillMaxWidth(0.94f).fillMaxHeight(0.85f).swipeDownToClose(onClose), cornerRadius = 28.dp, tier = GlassTier.FLOATING) {
             OutlinedTextField(query, { query = it }, label = { Text("Search songs") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f)) {
                 items(shown.size) { i ->
@@ -183,7 +183,7 @@ fun AddSongsSheet(viewModel: PlayerViewModel, playlist: PlaylistEntity, onClose:
                         TrackArt(t, size = 42, corner = 10)
                         Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                             Text(t.title, color = AureliaPalette.inkPrimary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(t.artist, color = AureliaPalette.inkSecondary, fontSize = 11.sp, maxLines = 1)
+                            Text(t.artist, color = artistInk(), fontSize = 11.sp, maxLines = 1)
                         }
                         Text(if (t.id in picked) "✓" else "+", color = AureliaPalette.inkPrimary, fontSize = 20.sp)
                     }
@@ -219,7 +219,7 @@ fun TrackActionSheet(viewModel: PlayerViewModel, track: Track, onClose: () -> Un
 
     GlassDialog(onClose) {
         Text(track.title, color = AureliaPalette.inkPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 2)
-        Text(track.artist, color = AureliaPalette.inkSecondary, fontSize = 13.sp)
+        Text(track.artist, color = artistInk(), fontSize = 13.sp)
         when (page) {
             "playlists" -> {
                 if (playlists.isEmpty()) ActionLine("No playlists yet") { page = "main" }
@@ -317,7 +317,7 @@ private fun span(minutes: Long) = if (minutes >= 60) "${minutes / 60}h ${minutes
 @Composable
 private fun Figure(value: String, label: String, modifier: Modifier = Modifier) {
     Column(modifier) {
-        Text(value, color = AureliaPalette.inkPrimary, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold,
+        Text(value, color = AureliaPalette.inkPrimary, fontSize = 24.sp, fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(label.uppercase(), color = AureliaPalette.inkSecondary, fontSize = 10.sp, letterSpacing = 1.5.sp)
     }
@@ -345,7 +345,7 @@ fun StatsCard(viewModel: PlayerViewModel) {
     val minutes = tracks.sumOf { it.playCount * it.durationMs } / 60_000
     StatCard(null, Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).clickable { open = true }) {
         Text("YOUR LIBRARY", color = LocalAdaptiveAccent.current, fontSize = 11.sp, letterSpacing = 2.sp)
-        Text("Listening stats", color = AureliaPalette.inkPrimary, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
+        Text("Listening stats", color = AureliaPalette.inkPrimary, fontSize = 24.sp, fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold)
         Spacer(Modifier.height(14.dp))
         Row { Figure("%,d".format(plays), "Plays", Modifier.weight(1f)); Figure(span(minutes), "Listened", Modifier.weight(1f)) }
         Spacer(Modifier.height(14.dp))
@@ -371,7 +371,7 @@ private fun StatsSheet(viewModel: PlayerViewModel, onClose: () -> Unit) {
         SheetBox(viewModel, onClose) {
             Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Listening stats", color = AureliaPalette.inkPrimary, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold)
+                Text("Listening stats", color = AureliaPalette.inkPrimary, fontSize = 32.sp, fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold)
                 Text("$periodName · ${s.tracks} tracks · ${s.artists.size} artists · ${s.albums.size} albums",
                     color = AureliaPalette.inkSecondary, fontSize = 13.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -383,7 +383,7 @@ private fun StatsSheet(viewModel: PlayerViewModel, onClose: () -> Unit) {
                 }
                 StatCard {
                     Text("TOTAL LISTENING · ${periodName.uppercase()}", color = accent, fontSize = 11.sp, letterSpacing = 1.5.sp)
-                    Text("${s.minutes} min", color = AureliaPalette.inkPrimary, fontSize = 48.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("${s.minutes} min", color = AureliaPalette.inkPrimary, fontSize = 48.sp, fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold)
                     val change = if (s.previous > 0) " · ${(s.minutes - s.previous) * 100 / s.previous}% vs before" else ""
                     Text(span(s.minutes) + change, color = AureliaPalette.inkSecondary)
                 }
@@ -429,7 +429,7 @@ private fun StatsSheet(viewModel: PlayerViewModel, onClose: () -> Unit) {
                             TrackArt(t, size = 44, corner = 12)
                             Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                                 Text(t.title, color = AureliaPalette.inkPrimary, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(t.artist, color = AureliaPalette.inkSecondary, fontSize = 11.sp, maxLines = 1)
+                                Text(t.artist, color = artistInk(), fontSize = 11.sp, maxLines = 1)
                             }
                             Text("$n", color = AureliaPalette.inkPrimary)
                         }
@@ -523,7 +523,7 @@ fun HomeShelves(viewModel: PlayerViewModel) {
                     Column(Modifier.width(100.dp).combinedClickable(onClick = { viewModel.playTrack(t, list) }, onLongClick = { menu = t })) {
                         TrackArt(t, size = 100, corner = 16)
                         Text(t.title, color = AureliaPalette.inkPrimary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(t.artist, color = AureliaPalette.inkSecondary, fontSize = 11.sp, maxLines = 1)
+                        Text(t.artist, color = artistInk(), fontSize = 11.sp, maxLines = 1)
                     }
                 }
             }

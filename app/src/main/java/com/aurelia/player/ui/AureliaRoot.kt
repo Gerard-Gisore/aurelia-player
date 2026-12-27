@@ -376,7 +376,7 @@ private fun GlassSplashOverlay(accent: Color) {
                     Icon(Icons.Rounded.GraphicEq, null, tint = Color(0xFF0A1729), modifier = Modifier.size(38.dp))
                 }
                 Spacer(Modifier.height(16.dp))
-                Text("Aurelia", color = AureliaPalette.inkPrimary, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.5).sp)
+                Text("Aurelia", color = AureliaPalette.inkPrimary, fontSize = 32.sp, fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.5).sp)
                 Text("LIQUID GLASS AUDIO", color = AureliaPalette.inkSecondary, fontSize = 10.5.sp, letterSpacing = 2.4.sp, fontWeight = FontWeight.SemiBold)
             }
         }
@@ -436,6 +436,7 @@ private fun AmbientBackdrop(currentTrack: Track?, accent: Color, profile: GlassP
                 )
             )
         }
+        LiquidChrome()
     }
 }
 
@@ -463,7 +464,7 @@ private fun FloatingGlassNav(activeTab: AppTab, onSelect: (AppTab) -> Unit, modi
                     animationSpec = tween(220),
                     label = "navPill"
                 )
-                val tint = if (selected) (if (lightMode) Color(0xFF0A1729) else Color.White) else AureliaPalette.inkTertiary
+                val tint = if (selected) activeInk() else AureliaPalette.inkTertiary
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -589,7 +590,7 @@ private fun LibraryScreen(
                     if (selectionMode) "${selectedIds.size} selected" else "Library",
                     color = AureliaPalette.inkPrimary,
                     fontSize = 26.sp,
-                    fontWeight = FontWeight.ExtraBold
+                    fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (selectionMode) {
@@ -689,7 +690,12 @@ private fun LibraryScreen(
 
             Spacer(Modifier.height(10.dp))
 
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val chipState = androidx.compose.foundation.lazy.rememberLazyListState()
+            LaunchedEffect(filter) {
+                val index = listOf("Songs", "Albums", "Artists", "Playlists", "Genres", "Countries", "Folders", "Favorites").indexOf(filter)
+                chipState.animateScrollToItem((index - 1).coerceAtLeast(0))
+            }
+            LazyRow(state = chipState, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(listOf("Songs", "Albums", "Artists", "Playlists", "Genres", "Countries", "Folders", "Favorites")) { label ->
                     LiquidGlassCapsule(
                         selected = filter == label,
@@ -726,14 +732,16 @@ private fun LibraryScreen(
         }
         val sections = listOf("Songs", "Albums", "Artists", "Playlists", "Genres", "Countries", "Folders", "Favorites")
         var dragged by remember { mutableFloatStateOf(0f) }
+        var expandedId by rememberSaveable { mutableStateOf(0L) }
         LazyColumn(
             state = libraryState,
-            modifier = Modifier.fillMaxSize().pointerInput(Unit) {
+            modifier = Modifier.fillMaxSize().graphicsLayer { translationX = dragged * 0.6f }.pointerInput(Unit) {
                 detectHorizontalDragGestures(
                     onDragStart = { dragged = 0f },
                     onDragEnd = {
                         val step = if (dragged < -120f) 1 else if (dragged > 120f) -1 else 0
                         filter = sections[(sections.indexOf(filter) + step).coerceIn(0, sections.lastIndex)]
+                        dragged = 0f
                     }
                 ) { _, amount -> dragged += amount }
             },
@@ -880,12 +888,16 @@ private fun LibraryScreen(
                                 selected = t.id in selectedIds,
                                 onClick = {
                                     if (selectionMode) toggleSelect(t.id)
+                                    else if (expandedId != t.id) expandedId = t.id
                                     else { viewModel.playTrack(t, displayed); onOpenPlayer() }
                                 },
                                 onLongClick = { toggleSelect(t.id) },
                                 onMenuClick = { menuTrack = t },
                                 onSwipeAction = { handleSwipe(t, it) }
                             )
+                            androidx.compose.animation.AnimatedVisibility(visible = expandedId == t.id && !selectionMode) {
+                                RowActions(viewModel, t) { viewModel.playTrack(t, displayed); onOpenPlayer() }
+                            }
                             if (idx < displayed.lastIndex) LiquidGlassDivider(Modifier.padding(start = 68.dp, end = 12.dp))
                         }
                     }
@@ -970,7 +982,7 @@ private fun SettingsScreen(viewModel: PlayerViewModel) {
         item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Column {
-                    Text("Settings", color = AureliaPalette.inkPrimary, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("Settings", color = AureliaPalette.inkPrimary, fontSize = 28.sp, fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold)
                     Text("Appearance, gestures, audio & AI", color = AureliaPalette.inkSecondary, fontSize = 12.5.sp)
                 }
                 ThemeToggle()

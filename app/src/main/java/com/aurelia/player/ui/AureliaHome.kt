@@ -168,7 +168,9 @@ fun HomeScreen(
         }
     }
 
+    val homeState = androidx.compose.foundation.lazy.rememberLazyListState()
     LazyColumn(
+        state = homeState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
@@ -181,7 +183,7 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text(if (AureliaUiPrefs.userName.isBlank()) greeting() else "${greeting()}, ${AureliaUiPrefs.userName}", color = AureliaPalette.inkPrimary, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.4).sp)
+                    Text(if (AureliaUiPrefs.userName.isBlank()) greeting() else "${greeting()}, ${AureliaUiPrefs.userName}", color = AureliaPalette.inkPrimary, fontSize = 28.sp, fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.4).sp)
                     Text("${tracks.size} songs in your library", color = AureliaPalette.inkSecondary, fontSize = 12.5.sp)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -566,6 +568,14 @@ fun HomeScreen(
         }
 
         item { Spacer(Modifier.height(14.dp)) }
+    }
+    if (homeState.firstVisibleItemIndex > 0 && homeState.lastScrolledBackward) {
+        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+            com.aurelia.player.ui.glass.LiquidGlassPanel(
+                Modifier.fillMaxWidth().clickable { openPlayerRequest = "search" }, cornerRadius = 26.dp,
+                tier = com.aurelia.player.ui.glass.GlassTier.FLOATING
+            ) { Text("🔍  Search songs, artists, albums…", color = AureliaPalette.inkPrimary, fontSize = 14.sp) }
+        }
     }
 }
 

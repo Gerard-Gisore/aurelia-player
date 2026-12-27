@@ -97,7 +97,7 @@ fun AiDjScreen(viewModel: PlayerViewModel, onOpenPlayer: () -> Unit) {
                     Icon(Icons.Rounded.AutoAwesome, null, tint = accent, modifier = Modifier.size(19.dp))
                 }
                 Column {
-                    Text("Aurelia AI DJ", color = AureliaPalette.inkPrimary, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("Aurelia AI DJ", color = AureliaPalette.inkPrimary, fontSize = 20.sp, fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold)
                     Text("Powered by Gemini • ${tracks.size} local tracks", color = AureliaPalette.inkTertiary, fontSize = 11.sp)
                 }
             }

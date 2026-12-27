@@ -76,6 +76,21 @@ fun BackupPanel(viewModel: PlayerViewModel) {
             }
             Button("Restore") { open.launch(arrayOf("*/*")) }
         }
+        val auto = context.getSharedPreferences("aurelia_backup", 0)
+        var days by remember { mutableIntStateOf(auto.getInt("days", 0)) }
+        var keep by remember { mutableIntStateOf(auto.getInt("keep", 5)) }
+        Spacer(Modifier.height(8.dp))
+        Text("Automatic backup (when the app opens)", color = AureliaPalette.inkPrimary, fontSize = 12.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("Off" to 0, "Daily" to 1, "Weekly" to 7, "Monthly" to 30).forEach { (label, value) ->
+                Button(if (days == value) "✓ $label" else label) { days = value; auto.edit().putInt("days", value).apply() }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(3, 5, 10).forEach { n ->
+                Button(if (keep == n) "✓ Keep $n" else "Keep $n") { keep = n; auto.edit().putInt("keep", n).apply() }
+            }
+        }
     }
 }
 
@@ -94,6 +109,7 @@ fun TagEditorSheet(viewModel: PlayerViewModel, track: Track, onClose: () -> Unit
 
     fun write() {
         saving = true
+        viewModel.saveTagEdit(track.id, title, artist, album, genre, year)
         scope.launch {
             val message = withContext(Dispatchers.IO) {
                 val uri = Uri.parse(track.uri)
@@ -132,7 +148,7 @@ fun TagEditorSheet(viewModel: PlayerViewModel, track: Track, onClose: () -> Unit
                     original.delete()
                 }
             }
-            AureliaToast.show(message)
+            AureliaToast.show(if (message == "Tags saved") message else "Updated in Aurelia only. $message")
             kotlinx.coroutines.delay(1200)
             viewModel.scanLibrary()
             onClose()
@@ -144,17 +160,16 @@ fun TagEditorSheet(viewModel: PlayerViewModel, track: Track, onClose: () -> Unit
     }
 
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        LiquidGlassPanel(Modifier.fillMaxWidth(0.94f), cornerRadius = 28.dp, tier = GlassTier.FLOATING) {
+        LiquidGlassPanel(Modifier.fillMaxWidth(0.94f).swipeDownToClose(onClose), cornerRadius = 28.dp, tier = GlassTier.FLOATING) {
             Column(Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Edit tags", color = AureliaPalette.inkPrimary, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+                Text("Edit tags", color = AureliaPalette.inkPrimary, fontSize = 20.sp, fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold)
                 OutlinedTextField(title, { title = it }, label = { Text("Title") }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(artist, { artist = it }, label = { Text("Artist") }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(album, { album = it }, label = { Text("Album") }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(genre, { genre = it }, label = { Text("Genre") }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(year, { year = it.filter(Char::isDigit).take(4) }, label = { Text("Year") }, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button("Cancel", onClose)
                     Button(if (saving) "Saving…" else "Save") {
                         if (saving) return@Button
                         if (android.os.Build.VERSION.SDK_INT >= 30) runCatching {

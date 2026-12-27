@@ -136,7 +136,7 @@ fun EqualizerScreen(viewModel: PlayerViewModel) {
     ) {
         item {
             Column {
-                Text("Equalizer", color = AureliaPalette.inkPrimary, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
+                Text("Equalizer", color = AureliaPalette.inkPrimary, fontSize = 28.sp, fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold)
                 Text("Persistent Hardware AudioEffect DSP", color = AureliaPalette.inkSecondary, fontSize = 12.5.sp)
             }
         }

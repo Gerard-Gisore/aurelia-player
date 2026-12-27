@@ -131,13 +131,22 @@ class AureliaWidgetProvider : AppWidgetProvider() {
             fun dim(f: Float) = android.graphics.Color.argb(165, (android.graphics.Color.red(base) * f).toInt(),
                 (android.graphics.Color.green(base) * f).toInt(), (android.graphics.Color.blue(base) * f).toInt())
             val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-            paint.shader = android.graphics.LinearGradient(0f, 0f, 360f, 360f, dim(0.6f), dim(0.3f), android.graphics.Shader.TileMode.CLAMP)
-            canvas.drawRoundRect(1f, 1f, 359f, 359f, 40f, 40f, paint)
-            paint.shader = null
+            val clamp = android.graphics.Shader.TileMode.CLAMP
+            fun line(colors: IntArray) = android.graphics.LinearGradient(0f, 0f, 360f, 360f, colors, null, clamp)
+            paint.shader = line(intArrayOf(0xD03E86D8.toInt(), dim(0.55f), 0xE80B1F55.toInt()))
+            canvas.drawRoundRect(4f, 4f, 356f, 356f, 52f, 52f, paint)
+            // Caustic light pooling at the bottom, then the wet streak along the top.
+            paint.shader = android.graphics.RadialGradient(180f, 380f, 220f, 0x9959D6FF.toInt(), 0, clamp)
+            canvas.drawRoundRect(4f, 4f, 356f, 356f, 52f, 52f, paint)
+            paint.shader = android.graphics.LinearGradient(30f, 0f, 230f, 0f, intArrayOf(0, 0xB0FFFFFF.toInt(), 0), null, clamp)
+            canvas.drawRoundRect(30f, 12f, 230f, 20f, 4f, 4f, paint)
             paint.style = android.graphics.Paint.Style.STROKE
-            paint.strokeWidth = 2f
-            paint.color = 0x66FFFFFF
-            canvas.drawRoundRect(1f, 1f, 359f, 359f, 40f, 40f, paint)
+            paint.strokeWidth = 12f
+            paint.shader = line(intArrayOf(0x55FFFFFF, 0x00FFFFFF, 0x662F7BFF))
+            canvas.drawRoundRect(9f, 9f, 351f, 351f, 48f, 48f, paint)
+            paint.strokeWidth = 3f
+            paint.shader = line(intArrayOf(0xF2FFFFFF.toInt(), 0x3396D7FF, 0xE096F0FF.toInt()))
+            canvas.drawRoundRect(4f, 4f, 356f, 356f, 52f, 52f, paint)
             return out
         }
 

@@ -28,6 +28,9 @@ import androidx.compose.ui.unit.dp
 /** The app's wallpaper, recorded once so glass can bend it. */
 val LocalBackdropLayer = staticCompositionLocalOf<GraphicsLayer?> { null }
 
+/** A sheet's own wallpaper; only usable inside the window that recorded it. */
+val LocalSheetBackdrop = staticCompositionLocalOf<Pair<GraphicsLayer, android.view.View>?> { null }
+
 fun Modifier.recordBackdrop(layer: GraphicsLayer): Modifier = drawWithContent {
     layer.record { this@drawWithContent.drawContent() }
     drawLayer(layer)
@@ -88,8 +91,8 @@ fun Modifier.liquid3d(cornerRadius: Dp, accent: Color, light: Boolean, strength:
         val blue = Color(0xFF2F7BFF)
         drawRoundRect(
             Brush.linearGradient(
-                if (light) listOf(Color.White.copy(alpha = dense), Color(0xFFD6E9FF).copy(alpha = dense),
-                    Color(0xFFB9D6FF).copy(alpha = dense))
+                if (light) listOf(Color(0xFFF4FAFF).copy(alpha = dense), Color(0xFFA9D1FF).copy(alpha = dense),
+                    Color(0xFF7DB4FF).copy(alpha = dense))
                 else listOf(Color(0xFF3E86D8).copy(alpha = dense), Color(0xFF12336F).copy(alpha = dense),
                     Color(0xFF0B1F55).copy(alpha = dense)),
                 Offset.Zero, Offset(size.width, size.height)
@@ -119,8 +122,8 @@ fun Modifier.liquid3d(cornerRadius: Dp, accent: Color, light: Boolean, strength:
                 cornerRadius = r, style = Stroke(wide)
             )
             drawRoundRect(
-                Brush.linearGradient(listOf(Color.White.copy(alpha = 0.95f * strength), Color(0xFF96D7FF).copy(alpha = 0.22f),
-                    Color(0xFF96F0FF).copy(alpha = 0.85f * strength)), Offset.Zero, Offset(size.width, size.height)),
+                Brush.linearGradient(listOf(Color.White.copy(alpha = 0.95f * strength), (if (light) blue.copy(alpha = 0.55f) else Color(0xFF96D7FF).copy(alpha = 0.22f)),
+                    (if (light) Color(0xFF1F6BFF) else Color(0xFF96F0FF)).copy(alpha = 0.85f * strength)), Offset.Zero, Offset(size.width, size.height)),
                 cornerRadius = r, style = Stroke(1.5.dp.toPx())
             )
         }

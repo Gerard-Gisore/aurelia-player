@@ -101,7 +101,7 @@ fun SleepTimerSheet(viewModel: PlayerViewModel, onClose: () -> Unit) {
                     center = knob - Offset(stroke * 0.2f, stroke * 0.2f), radius = stroke), stroke * 0.75f, knob)
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("$minutes", color = AureliaPalette.inkPrimary, fontSize = 64.sp, fontWeight = FontWeight.ExtraBold)
+                Text("$minutes", color = AureliaPalette.inkPrimary, fontSize = 64.sp, fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold)
                 Text("min", color = AureliaPalette.inkSecondary)
             }
         }
@@ -119,7 +119,7 @@ fun SleepTimerSheet(viewModel: PlayerViewModel, onClose: () -> Unit) {
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)) {
-            Pill(if (running > 0) "Turn off" else "Cancel") { viewModel.cancelSleepTimer(); onClose() }
+            if (running > 0) Pill("Turn off") { viewModel.cancelSleepTimer(); onClose() }
             Pill("Start", true) { viewModel.startSleepTimer(minutes, finishSong, fade); onClose() }
         }
     }
@@ -229,7 +229,7 @@ fun SplashOverlay() {
             }
         }
         LiquidGlassPanel(cornerRadius = 32.dp, tier = GlassTier.PROMINENT) {
-            Text("Aurelia", color = AureliaPalette.inkPrimary, fontSize = 40.sp, fontWeight = FontWeight.ExtraBold,
+            Text("Aurelia", color = AureliaPalette.inkPrimary, fontSize = 40.sp, fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold,
                 modifier = Modifier.padding(horizontal = 30.dp, vertical = 8.dp))
             val name = AureliaUiPrefs.userName
             Text(if (name.isBlank()) "Welcome" else "Welcome, $name", color = AureliaPalette.inkSecondary,

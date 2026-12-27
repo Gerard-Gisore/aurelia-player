@@ -159,6 +159,7 @@ fun SmartRulesDialog(tracks: List<Track>, onDismiss: () -> Unit) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .swipeDownToClose(onDismiss)
                 .background(androidx.compose.ui.graphics.Brush.verticalGradient(
                     listOf(accent.copy(alpha = 0.32f), AureliaPalette.backgroundBase)))
                 .background(AureliaPalette.backgroundBase.copy(alpha = 0.35f))

@@ -1,5 +1,6 @@
 package com.aurelia.player.ui.glass
 
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -95,10 +96,10 @@ fun LiquidGlassPanel(
     val shape = RoundedCornerShape(cornerRadius)
     val isLight = lightMode
     // Only the floating bars bend the wallpaper; sheets live in their own window and can't share it.
-    val inDialog = androidx.compose.ui.platform.LocalView.current.parent is androidx.compose.ui.window.DialogWindowProvider
-    val backdrop = LocalBackdropLayer.current.takeIf {
-        tier == GlassTier.FLOATING && !inDialog && android.os.Build.VERSION.SDK_INT >= 33
-    }
+    val view = androidx.compose.ui.platform.LocalView.current
+    val inDialog = view.parent is androidx.compose.ui.window.DialogWindowProvider
+    val source = if (inDialog) LocalSheetBackdrop.current?.takeIf { it.second === view }?.first else LocalBackdropLayer.current
+    val backdrop = source.takeIf { tier == GlassTier.FLOATING && android.os.Build.VERSION.SDK_INT >= 33 }
     val dense = when (tier) {
         GlassTier.SUBTLE -> if (isLight) 0.62f else 0.22f
         GlassTier.SURFACE -> if (isLight) 0.72f else 0.38f
@@ -193,6 +194,7 @@ fun LiquidGlassButton(
     modifier: Modifier = Modifier,
     size: Dp = 44.dp,
     highlighted: Boolean = false,
+    dome: Boolean = false,
     content: @Composable BoxScope.() -> Unit
 ) {
     val accent by animateColorAsState(LocalAdaptiveAccent.current, tween(320), label = "btnTint")
@@ -209,20 +211,20 @@ fun LiquidGlassButton(
     val bgBrush = when {
         highlighted -> Brush.linearGradient(
             listOf(
-                Color.White.copy(alpha = 0.96f),
-                accent.copy(alpha = 0.90f)
+                Color(0xFFFF9A7A),
+                Color(0xFFF0452D)
             )
         )
         isLight -> Brush.linearGradient(
             listOf(
-                Color.White.copy(alpha = 0.72f),
-                Color(0xFFE3EEFF).copy(alpha = 0.56f)
+                Color(0xFFF4FAFF).copy(alpha = 0.85f),
+                Color(0xFF8FC0FF).copy(alpha = 0.70f)
             )
         )
         else -> Brush.linearGradient(
             listOf(
-                Color.White.copy(alpha = 0.24f),
-                Color.White.copy(alpha = 0.08f)
+                Color(0xFF6FB4FF).copy(alpha = 0.42f),
+                Color(0xFF12336F).copy(alpha = 0.34f)
             )
         )
     }
@@ -243,7 +245,13 @@ fun LiquidGlassButton(
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .then(shadowMod)
             .clip(CircleShape)
+            .liquid3d(100.dp, accent, isLight, 0.75f, 0f)
             .background(bgBrush)
+            .drawBehind {
+                if (dome) drawCircle(
+                    Brush.verticalGradient(listOf(Color.White, Color(0xFFCFE3FF))), this.size.minDimension * 0.38f
+                )
+            }
             .drawWithContent {
                 drawContent()
                 drawCircle(

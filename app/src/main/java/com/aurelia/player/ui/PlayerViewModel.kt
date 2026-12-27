@@ -365,7 +365,7 @@ class PlayerViewModel @Inject constructor(
         com.aurelia.player.media.YtDlpDownloadManager.warmUp(getApplication())
         viewModelScope.launch {
             com.aurelia.player.media.YtDlpDownloadManager.completed.collect { id ->
-                _rawTracks.value = scanner.scanTracks()
+                _rawTracks.value = applyEdits(scanner.scanTracks())
                 val track = _rawTracks.value.firstOrNull { it.id == id } ?: return@collect
                 enrichTrack(track)
                 launch {
@@ -383,11 +383,62 @@ class PlayerViewModel @Inject constructor(
 
     private var enrichJob: kotlinx.coroutines.Job? = null
 
+    private fun applyEdits(list: List<Track>): List<Track> {
+        val edits = getApplication<Application>().getSharedPreferences("aurelia_tag_edits", 0)
+        return list.map { t ->
+            val o = edits.getString(t.id.toString(), null)?.let { runCatching { org.json.JSONObject(it) }.getOrNull() }
+                ?: return@map t
+            t.copy(title = o.getString("title"), artist = o.getString("artist"), album = o.getString("album"),
+                genre = o.getString("genre"), year = o.getString("year").toIntOrNull() ?: t.year)
+        }
+    }
+
+    fun saveTagEdit(id: Long, title: String, artist: String, album: String, genre: String, year: String) {
+        val edit = org.json.JSONObject().put("title", title.trim()).put("artist", artist.trim())
+            .put("album", album.trim()).put("genre", genre.trim()).put("year", year)
+        getApplication<Application>().getSharedPreferences("aurelia_tag_edits", 0).edit()
+            .putString(id.toString(), edit.toString()).apply()
+        _enrichedMeta.value = _enrichedMeta.value - id
+    }
+
+    /** Daily, weekly or monthly copies in Download/Aurelia/Backups, keeping only the newest few. */
+    fun autoBackupIfDue() {
+        val app = getApplication<Application>()
+        val p = app.getSharedPreferences("aurelia_backup", 0)
+        val days = p.getInt("days", 0)
+        if (days == 0 || android.os.Build.VERSION.SDK_INT < 29 || _rawTracks.value.isEmpty()) return
+        if (System.currentTimeMillis() - p.getLong("last", 0) < days * 86_400_000L) return
+        p.edit().putLong("last", System.currentTimeMillis()).apply()
+        viewModelScope.launch {
+            val json = backupJson()
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching {
+                    val files = android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI
+                    val values = android.content.ContentValues().apply {
+                        put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, "aurelia-auto-${System.currentTimeMillis()}.json")
+                        put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "application/json")
+                        put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, "Download/Aurelia/Backups")
+                    }
+                    val uri = app.contentResolver.insert(files, values)!!
+                    app.contentResolver.openOutputStream(uri)!!.use { it.write(json.toByteArray()) }
+                    val old = mutableListOf<Long>()
+                    app.contentResolver.query(files, arrayOf("_id"), "_display_name LIKE 'aurelia-auto-%'", null,
+                        "_display_name DESC")?.use { c -> while (c.moveToNext()) old.add(c.getLong(0)) }
+                    old.drop(p.getInt("keep", 5)).forEach {
+                        app.contentResolver.delete(android.content.ContentUris.withAppendedId(files, it), null, null)
+                    }
+                }
+            }
+            AureliaToast.show("Automatic backup saved")
+        }
+    }
+
     fun scanLibrary() {
         viewModelScope.launch {
-            _rawTracks.value = scanner.scanTracks()
+            _rawTracks.value = applyEdits(scanner.scanTracks())
             restoreNowPlaying()
             announceNewSongs()
+            autoBackupIfDue()
             com.aurelia.player.media.AureliaNotifier.schedule(getApplication())
             if (enrichJob?.isActive != true && AureliaUiPrefs.autoEnrichEnabled && _isOnline.value) enrichJob = viewModelScope.launch {
                 _rawTracks.value.filter { it.id !in _enrichedMeta.value }.take(150).forEach { t ->
@@ -941,6 +992,7 @@ class PlayerViewModel @Inject constructor(
             val prev = statsDao.get(track.id) ?: TrackStatsEntity(track.id)
             statsDao.upsert(prev.copy(isFavorite = !prev.isFavorite))
             if (_currentTrack.value?.id == track.id) _currentTrack.value = track.copy(isFavorite = !prev.isFavorite)
+            AureliaToast.show(if (prev.isFavorite) "Removed from favorites" else "Added to favorites")
         }
     }
 
@@ -1030,6 +1082,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun removeFromQueue(index: Int) {
+        AureliaToast.show("Removed from queue")
         val currentList = _queue.value.toMutableList()
         if (index !in currentList.indices) return
         currentList.removeAt(index)
@@ -1061,6 +1114,7 @@ class PlayerViewModel @Inject constructor(
         val at = if (next) mc.currentMediaItemIndex + 1 else mc.mediaItemCount
         mc.addMediaItem(at, toMediaItem(track))
         _queue.value = _queue.value.toMutableList().apply { add(at.coerceIn(0, size), track) }
+        AureliaToast.show(if (next) "Playing next: ${track.title}" else "Added to queue")
     }
 
     fun enqueueMultiple(tracksToAdd: List<Track>, next: Boolean = false) {
@@ -1093,6 +1147,7 @@ class PlayerViewModel @Inject constructor(
 
     fun updatePlaylist(pl: PlaylistEntity, name: String, description: String) = viewModelScope.launch {
         if (name.isBlank()) return@launch
+        AureliaToast.show("Playlist updated")
         playlistDao.insert(pl.copy(name = name.trim(), description = description.trim()))
     }
 
@@ -1106,7 +1161,10 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
-    fun deletePlaylist(pl: PlaylistEntity) = viewModelScope.launch { playlistDao.delete(pl) }
+    fun deletePlaylist(pl: PlaylistEntity) = viewModelScope.launch {
+        playlistDao.delete(pl)
+        AureliaToast.show("Deleted ${pl.name}")
+    }
 
     fun clearAiHistory() {
         _aiMessages.value = listOf(
@@ -1115,6 +1173,24 @@ class PlayerViewModel @Inject constructor(
                 text = "Conversation cleared. Ask me anything about music, your library, mood mixes, or EQ tuning."
             )
         )
+    }
+
+    private fun runAiAction(action: org.json.JSONObject) {
+        val query = action.optString("query").trim()
+        val found = if (query.isEmpty()) emptyList() else allTracks.value.filter {
+            "${it.title} ${it.artist} ${it.album} ${it.genre}".contains(query, true)
+        }.ifEmpty { allTracks.value.filter { query.contains(it.title, true) || query.contains(it.artist, true) } }
+        when (action.optString("type")) {
+            "play" -> if (found.isNotEmpty()) playTrack(found.first(), found)
+            "shuffle" -> found.ifEmpty { allTracks.value }.shuffled().let { if (it.isNotEmpty()) playTrack(it.first(), it) }
+            "queue" -> enqueueMultiple(found, false)
+            "pause" -> controller?.pause()
+            "resume" -> controller?.play()
+            "next" -> next()
+            "sleep" -> startSleepTimer(action.optInt("minutes", 30).coerceIn(1, 240), false, true)
+            "favorite" -> found.filter { !it.isFavorite }.take(50).forEach { toggleFavorite(it) }
+            "download" -> com.aurelia.player.media.YtDlpDownloadManager.downloadSong(getApplication(), "", query)
+        }
     }
 
     fun askAi(question: String) {
@@ -1132,6 +1208,7 @@ class PlayerViewModel @Inject constructor(
             val validIds = _rawTracks.value.map { it.id }.toSet()
             val autoDraft = reply.autoCreatePlaylist
             val verifiedIds = autoDraft?.trackIds?.filter { it in validIds }?.distinct().orEmpty()
+            reply.actions.forEach { runAiAction(it) }
             val outside = reply.onlineSongs.filter { findLocalMatch(it.artist, it.title) == null }
             if (outside.isNotEmpty()) aiOnlineMix = com.aurelia.player.media.OnlineMix(
                 autoDraft?.name ?: "AI DJ picks to download", outside)

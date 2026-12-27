@@ -238,6 +238,7 @@ fun AureliaNowPlaying(
                     )
                 )
         )
+            LiquidChrome()
         }
 
         var related by remember(track.id) { mutableStateOf<List<com.aurelia.player.media.OnlineTrackItem>>(emptyList()) }
@@ -548,7 +549,7 @@ fun AureliaNowPlaying(
                         TrackArt(t, size = 46, corner = 12)
                         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                             Text(t.title, color = AureliaPalette.inkPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                            Text(t.artist, color = AureliaPalette.inkSecondary, fontSize = 12.sp, maxLines = 1)
+                            Text(t.artist, color = artistInk(), fontSize = 12.sp, maxLines = 1)
                         }
                     }
                 }
@@ -694,7 +695,7 @@ private fun NowPlayingControlsBlock(
                     text = track.title,
                     color = AureliaPalette.inkPrimary,
                     fontSize = 20.sp,
-                    fontWeight = FontWeight.ExtraBold,
+                    fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -759,8 +760,8 @@ private fun NowPlayingControlsBlock(
 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             val displayPos = seekDrag?.let { (it * dur).toLong() } ?: pos
-            Text(fmtTime(displayPos), color = AureliaPalette.inkSecondary, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
-            Text("-${fmtTime(max(0L, dur - displayPos))}", color = AureliaPalette.inkSecondary, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+            Text(fmtTime(displayPos), color = AureliaPalette.inkSecondary, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, fontFamily = MonoFont)
+            Text("-${fmtTime(max(0L, dur - displayPos))}", color = AureliaPalette.inkSecondary, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, fontFamily = MonoFont)
         }
 
         Spacer(Modifier.height(10.dp))
@@ -779,19 +780,19 @@ private fun NowPlayingControlsBlock(
                     modifier = Modifier.size(20.dp)
                 )
             }
-            LiquidGlassButton(onClick = onPrev, size = 50.dp) {
-                Icon(Icons.Rounded.SkipPrevious, "Previous", tint = AureliaPalette.inkPrimary, modifier = Modifier.size(28.dp))
+            LiquidGlassButton(onClick = onPrev, size = 56.dp, dome = true) {
+                Icon(Icons.Rounded.SkipPrevious, "Previous", tint = Color(0xFF12336F), modifier = Modifier.size(28.dp))
             }
             LiquidGlassButton(onClick = onTogglePlay, size = 68.dp, highlighted = true) {
                 Icon(
                     if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                     "Play or Pause",
-                    tint = Color(0xFF0A1729),
+                    tint = Color.White,
                     modifier = Modifier.size(34.dp)
                 )
             }
-            LiquidGlassButton(onClick = onNext, size = 50.dp) {
-                Icon(Icons.Rounded.SkipNext, "Next", tint = AureliaPalette.inkPrimary, modifier = Modifier.size(28.dp))
+            LiquidGlassButton(onClick = onNext, size = 56.dp, dome = true) {
+                Icon(Icons.Rounded.SkipNext, "Next", tint = Color(0xFF12336F), modifier = Modifier.size(28.dp))
             }
             LiquidGlassButton(onClick = onRepeat, size = 40.dp) {
                 Icon(
@@ -1181,7 +1182,7 @@ fun AureliaQueue(viewModel: PlayerViewModel, onClose: () -> Unit) {
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column {
-                    Text("Up Next", color = AureliaPalette.inkPrimary, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("Up Next", color = AureliaPalette.inkPrimary, fontSize = 23.sp, fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold)
                     Text("${queue.size} tracks • Swipe down to close", color = AureliaPalette.inkSecondary, fontSize = 12.sp)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1250,7 +1251,7 @@ fun AureliaQueue(viewModel: PlayerViewModel, onClose: () -> Unit) {
                             fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
                             fontSize = 14.sp
                         )
-                        Text(t.artist, color = AureliaPalette.inkSecondary, maxLines = 1, fontSize = 12.sp)
+                        Text(t.artist, color = artistInk(), maxLines = 1, fontSize = 12.sp)
                     }
                     Icon(
                         imageVector = Icons.Rounded.DragHandle,

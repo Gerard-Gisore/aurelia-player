@@ -1,5 +1,6 @@
 package com.aurelia.player.ui
 
+import com.aurelia.player.ui.glass.liquid3d
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -292,7 +293,8 @@ fun SongListScreen(
                                 DropdownMenu(
                                     expanded = showMenu,
                                     onDismissRequest = { showMenu = false },
-                                    containerColor = AureliaPalette.elevatedSheet
+                                    containerColor = if (lightMode) Color(0xF2DCEBFF) else Color(0xEE17367A),
+                                    modifier = Modifier.liquid3d(22.dp, LocalAdaptiveAccent.current, lightMode, 0.8f, 0f)
                                 ) {
                                     DropdownMenuItem(
                                         text = { Text("Add all to queue", color = AureliaPalette.inkPrimary) },
@@ -349,7 +351,7 @@ fun SongListScreen(
                                 text = name,
                                 color = AureliaPalette.inkPrimary,
                                 fontSize = 23.sp,
-                                fontWeight = FontWeight.ExtraBold,
+                                fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold,
                                 textAlign = TextAlign.Center,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
@@ -513,7 +515,7 @@ fun OnlinePlaylistScreen(
                                 )
                             }
                             Spacer(Modifier.height(12.dp))
-                            Text(playlist.title, color = AureliaPalette.inkPrimary, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
+                            Text(playlist.title, color = AureliaPalette.inkPrimary, fontSize = 22.sp, fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
                             Text("${playlist.subtitle} • ${playlist.trackCount} tracks", color = AureliaPalette.inkSecondary, fontSize = 12.5.sp)
                             Text("Tap a song to play locally or download via yt-dlp", color = AureliaPalette.inkTertiary, fontSize = 11.sp)
                         }
@@ -600,6 +602,15 @@ fun OnlineTrackGlassRow(
                 )
             }
         }
+        if (!inLibrary) {
+            val spotifyContext = androidx.compose.ui.platform.LocalContext.current
+            Text("♫ Listen on Spotify", color = readableAccent(Color(0xFF5CE08A)), fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.clickable {
+                    val link = android.net.Uri.parse("https://open.spotify.com/search/" + android.net.Uri.encode("${item.artist} ${item.title}"))
+                    runCatching { spotifyContext.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, link)) }
+                }.padding(vertical = 4.dp))
+        }
         if (task != null && !inLibrary) {
             Text("${task.status.name.lowercase()} ${task.percent.toInt()}%", color = AureliaPalette.inkSecondary, fontSize = 11.sp)
             androidx.compose.material3.LinearProgressIndicator(progress = { task.percent / 100f }, modifier = Modifier.fillMaxWidth())
@@ -673,7 +684,7 @@ fun AlbumDetailScreen(
                                 TrackArt(first, size = 192, corner = 24, elevation = 14)
                             }
                             Spacer(Modifier.height(14.dp))
-                            Text(albumName, color = AureliaPalette.inkPrimary, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
+                            Text(albumName, color = AureliaPalette.inkPrimary, fontSize = 23.sp, fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
                             Spacer(Modifier.height(4.dp))
                             Text(
                                 text = "$artistName  ›",
@@ -831,7 +842,7 @@ fun ArtistDetailScreen(
                                 ArtistPhoto(artistName, Modifier.fillMaxSize())
                             }
                             Spacer(Modifier.height(12.dp))
-                            Text(artistName, color = AureliaPalette.inkPrimary, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
+                            Text(artistName, color = AureliaPalette.inkPrimary, fontSize = 26.sp, fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
                             Spacer(Modifier.height(4.dp))
                             Text(
                                 text = if (artistTracks.isNotEmpty()) "${albums.size} ${if (albums.size == 1) "album" else "albums"} • ${artistTracks.size} tracks in library"
@@ -1069,7 +1080,7 @@ fun SongInfoSheet(
             ) {
                 SwipeGrabHandle(onClose)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Song Information", color = AureliaPalette.inkPrimary, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("Song Information", color = AureliaPalette.inkPrimary, fontSize = 19.sp, fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold)
                     LiquidGlassButton(onClick = {
                         viewModel.enrichTrack(track, force = true)
                         viewModel.loadLyricsFor(track, forceRefresh = true)

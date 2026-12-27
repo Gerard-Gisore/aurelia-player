@@ -48,7 +48,7 @@ fun DownloadsSheet(viewModel: PlayerViewModel, onDismiss: () -> Unit) {
             Box(Modifier.fillMaxWidth(), contentAlignment = androidx.compose.ui.Alignment.Center) {
                 BottomSheetDefaults.DragHandle()
             }
-            Text("Downloads", color = AureliaPalette.inkPrimary, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+            Text("Downloads", color = AureliaPalette.inkPrimary, fontSize = 22.sp, fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold)
             OutlinedTextField(
                 value = link, onValueChange = { link = it }, singleLine = true,
                 label = { Text("Paste a YouTube / YT Music link") },

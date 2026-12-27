@@ -1,5 +1,7 @@
 package com.aurelia.player.ui
 
+import com.aurelia.player.ui.glass.recordBackdrop
+import com.aurelia.player.ui.glass.LocalSheetBackdrop
 import com.aurelia.player.ui.glass.LiquidGlassPanel
 import com.aurelia.player.ui.glass.GlassTier
 import androidx.compose.animation.core.animate
@@ -118,34 +120,42 @@ fun SheetBox(viewModel: PlayerViewModel, onClose: () -> Unit, content: @Composab
     }
     val track by viewModel.currentTrack.collectAsState()
     val playing by viewModel.isPlaying.collectAsState()
-    Column(Modifier.fillMaxSize().swipeDownToClose(onClose).background(AureliaPalette.backgroundBase)) {
-        Box(Modifier.weight(1f).fillMaxWidth()) {
+    val wallpaper = androidx.compose.ui.graphics.rememberGraphicsLayer()
+    Box(Modifier.fillMaxSize().swipeDownToClose(onClose).background(AureliaPalette.backgroundBase)) {
+        Box(Modifier.fillMaxSize().recordBackdrop(wallpaper)) {
             SheetBackdrop(track?.uri)
-            content()
-            ToastHost()
+            LiquidChrome()
         }
-        track?.let { t ->
-            fun open(where: String) { openPlayerRequest = where; onClose() }
-            Column(Modifier.navigationBarsPadding().padding(horizontal = 14.dp, vertical = 4.dp)) {
-                FloatingLyricCard(track = t, viewModel = viewModel, onClick = { open("lyrics") })
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
-                        .background(if (lightMode) Color(0xF2FFFFFF) else Color(0xF2162032))
-                        .clickable { open("player") }.padding(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    TrackArt(t, size = 40, corner = 10)
-                    Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-                        Text(t.title, color = AureliaPalette.inkPrimary, fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(t.artist, color = AureliaPalette.inkSecondary, fontSize = 11.sp, maxLines = 1)
-                    }
-                    IconButton(onClick = { viewModel.togglePlayPause() }) {
-                        Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Play or pause",
-                            tint = AureliaPalette.inkPrimary)
-                    }
-                    IconButton(onClick = { viewModel.next() }) {
-                        Icon(Icons.Rounded.SkipNext, "Next", tint = AureliaPalette.inkPrimary)
+        CompositionLocalProvider(LocalSheetBackdrop provides (wallpaper to view)) {
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    content()
+                    ToastHost()
+                }
+                track?.let { t ->
+                    fun open(where: String) { openPlayerRequest = where; onClose() }
+                    Column(Modifier.navigationBarsPadding().padding(horizontal = 14.dp, vertical = 4.dp)) {
+                        FloatingLyricCard(track = t, viewModel = viewModel, onClick = { open("lyrics") })
+                        com.aurelia.player.ui.glass.LiquidGlassPanel(
+                            Modifier.fillMaxWidth().clickable { open("player") }, cornerRadius = 30.dp,
+                            tier = com.aurelia.player.ui.glass.GlassTier.FLOATING
+                        ) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                TrackArt(t, size = 40, corner = 12)
+                                Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                                    Text(t.title, color = AureliaPalette.inkPrimary, fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(t.artist, color = readableAccent(Color(0xFF8FC8FF)), fontSize = 11.sp, maxLines = 1)
+                                }
+                                IconButton(onClick = { viewModel.togglePlayPause() }) {
+                                    Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Play or pause",
+                                        tint = AureliaPalette.inkPrimary)
+                                }
+                                IconButton(onClick = { viewModel.next() }) {
+                                    Icon(Icons.Rounded.SkipNext, "Next", tint = AureliaPalette.inkPrimary)
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -173,7 +183,7 @@ private fun FullSheet(title: String, viewModel: PlayerViewModel, onClose: () -> 
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.align(Alignment.CenterHorizontally).size(44.dp, 5.dp).clip(CircleShape)
                     .background(AureliaPalette.inkTertiary))
-                Text(title, color = AureliaPalette.inkPrimary, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+                Text(title, color = AureliaPalette.inkPrimary, fontSize = 20.sp, fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold)
                 body()
             }
         }

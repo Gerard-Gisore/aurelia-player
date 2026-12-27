@@ -29,6 +29,19 @@ object BioStore {
     fun about(c: Context, query: String, afro: Boolean): String {
         val prefs = c.getSharedPreferences("aurelia_about_v3", Context.MODE_PRIVATE)
         prefs.getString(query, null)?.let { return it }
+        if (query.endsWith(" genre")) {
+            val genre = query.removeSuffix(" genre")
+            val text = runCatching {
+                val pages = JSONObject(getText(
+                    "https://en.wikipedia.org/w/api.php?action=query&format=json&prop=extracts&exintro=1&explaintext=1" +
+                        "&generator=search&gsrlimit=1&gsrsearch=" + URLEncoder.encode("$genre music genre", "UTF-8")
+                )).getJSONObject("query").getJSONObject("pages")
+                val page = pages.getJSONObject(pages.keys().next())
+                page.getString("title") + "\n\n" + page.getString("extract").trim()
+            }.getOrNull() ?: return NONE
+            prefs.edit().putString(query, text).apply()
+            return text
+        }
         val album = query.endsWith(" album")
         val core = query.removeSuffix(" album").removeSuffix(" musician").trim()
         val name = core.substringBefore(" | ").substringBefore("(").substringBefore("[").trim()

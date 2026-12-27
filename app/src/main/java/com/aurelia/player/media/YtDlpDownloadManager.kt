@@ -178,10 +178,17 @@ object YtDlpDownloadManager {
             // Paused or cancelled while initialising.
             if (_tasks.value.firstOrNull { it.id == id }?.status != DownloadStatus.DOWNLOADING) return
             autoUpdate(app, force = false)
+            val tags = if (task.url.contains("/search?") && prefs.metadata) ArtStore.songTags(task.label) else emptyMap()
             var target = task.url
             for (attempt in 0..1) {
                 try {
-                    execute(id, buildRequest(app, prefs, target, dir, done, archive))
+                    execute(id, buildRequest(app, prefs, target, dir, done, archive).also { request ->
+                        tags.forEach { (field, value) ->
+                            // The empty placeholder makes yt-dlp read the value as text, not as a field name.
+                            val text = value.replace("\\", "").replace("%", "%%").replace(":", "\\:")
+                            request.addCommands(listOf("--parse-metadata", "%(aurelia_none|)s$text:%(meta_$field)s"))
+                        }
+                    })
                     // A search that silently found nothing gets a second try on plain YouTube.
                     if (attempt == 1 || done.exists() || !target.contains("/search?")) break
                 } catch (e: CancellationException) {

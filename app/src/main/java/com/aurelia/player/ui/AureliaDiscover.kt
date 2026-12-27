@@ -78,7 +78,7 @@ private fun LocalRows(list: List<Track>, viewModel: PlayerViewModel) {
             TrackArt(t, size = 46, corner = 12)
             Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                 Text(t.title, color = AureliaPalette.inkPrimary, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(t.artist, color = AureliaPalette.inkSecondary, fontSize = 12.sp, maxLines = 1)
+                Text(t.artist, color = artistInk(), fontSize = 12.sp, maxLines = 1)
             }
         }
     }
@@ -110,6 +110,7 @@ fun SectionExtras(viewModel: PlayerViewModel, list: List<Track>) {
         about = when {
             list.all { it.album == first.album } -> viewModel.about("${first.album} | ${first.artist} album")
             list.all { it.artist == first.artist } -> viewModel.about("${first.artist} musician")
+            first.genre.isNotBlank() && list.all { it.genre == first.genre } -> viewModel.about("${first.genre} genre")
             else -> ""
         }
         recs = viewModel.fetchSimilarSongs(lead, "")
@@ -131,10 +132,10 @@ fun StorySheet(viewModel: PlayerViewModel, track: Track, onClose: () -> Unit) {
     }
     FullScreen(viewModel, onClose) {
         Box(Modifier.align(Alignment.CenterHorizontally)) { TrackArt(track, size = 240, corner = 28) }
-        Text(track.title, color = AureliaPalette.inkPrimary, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
+        Text(track.title, color = AureliaPalette.inkPrimary, fontSize = 26.sp, fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold)
         val facts = listOf(track.artist, track.album, track.genre, track.year.toString().takeIf { it != "0" }.orEmpty(),
             Countries.nameOf(track.artist)).filter { it.isNotBlank() }
-        Text(facts.joinToString(" · "), color = AureliaPalette.inkSecondary, fontSize = 13.sp)
+        Text(facts.joinToString(" · "), color = artistInk(), fontSize = 13.sp)
         Title("The artist")
         About(artist.ifBlank { "Loading…" })
         Title("The album")
@@ -210,13 +211,13 @@ private fun CountrySheet(viewModel: PlayerViewModel, code: String, songs: List<T
     }
     FullScreen(viewModel, onClose) {
         Text("${Countries.flag(code)}  ${Countries.name(code)}", color = AureliaPalette.inkPrimary,
-            fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
+            fontSize = 28.sp, fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold)
         About(history)
         Title("In your library")
         LocalRows(songs, viewModel)
         if (top.isNotEmpty()) {
             Title("Top artists there")
-            Text(top.map { it.artist }.distinct().take(8).joinToString(" · "), color = AureliaPalette.inkSecondary, fontSize = 13.sp)
+            Text(top.map { it.artist }.distinct().take(8).joinToString(" · "), color = artistInk(), fontSize = 13.sp)
         }
         Suggestions(top, viewModel)
     }

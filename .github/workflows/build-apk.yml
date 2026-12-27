@@ -23,11 +23,30 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: Restore signing key
+        env:
+          KEY_BASE64: ${{ secrets.AURELIA_KEYSTORE_BASE64 }}
+          KEY_PASSWORD: ${{ secrets.AURELIA_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEY_BASE64" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::Add the AURELIA_KEYSTORE_BASE64 and AURELIA_KEY_PASSWORD secrets first."
+            exit 1
+          fi
+          echo "$KEY_BASE64" | base64 -d > "$RUNNER_TEMP/aurelia.jks"
+          echo "AURELIA_KEYSTORE=$RUNNER_TEMP/aurelia.jks" >> "$GITHUB_ENV"
+          echo "AURELIA_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+
       - name: Build Debug APK
         run: gradle assembleDebug --stacktrace
+
+      - name: Name the APK by version
+        run: |
+          V=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+          cp app/build/outputs/apk/debug/app-debug.apk "app/build/outputs/apk/debug/Aurelia-$V.apk"
+          echo "APK_VERSION=$V" >> "$GITHUB_ENV"
 
       - name: Upload Installable APK
         uses: actions/upload-artifact@v4
         with:
-          name: Aurelia-LiquidGlass-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: Aurelia-${{ env.APK_VERSION }}-signed
+          path: app/build/outputs/apk/debug/Aurelia-${{ env.APK_VERSION }}.apk

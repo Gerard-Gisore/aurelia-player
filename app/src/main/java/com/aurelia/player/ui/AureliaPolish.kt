@@ -440,7 +440,7 @@ private fun StatsSheet(viewModel: PlayerViewModel, onClose: () -> Unit) {
                         s.albums.take(6).forEach { (album, n) ->
                             val list = tracks.filter { it.album == album }
                             list.firstOrNull()?.let { first ->
-                                Column(Modifier.width(130.dp).clickable { viewModel.playTrack(first, list) }) {
+                                Column(Modifier.width(130.dp).clickable { viewModel.playTrack(first, list, replace = true) }) {
                                     TrackArt(first, size = 130, corner = 18)
                                     Text(album, color = AureliaPalette.inkPrimary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text("$n plays", color = AureliaPalette.inkSecondary, fontSize = 11.sp)

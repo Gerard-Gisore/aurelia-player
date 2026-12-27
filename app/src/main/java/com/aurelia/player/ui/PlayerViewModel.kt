@@ -466,8 +466,28 @@ class PlayerViewModel @Inject constructor(
             .build()
     }
 
-    fun playTrack(track: Track, list: List<Track> = tracks.value) {
+    fun playTrack(track: Track, list: List<Track> = tracks.value, replace: Boolean = false) {
         val activeList = if (list.isEmpty()) listOf(track) else list
+        val running = controller
+        // While music is playing, a single song plays now and the queue carries on after it.
+        // Only Play and Shuffle buttons start a new queue.
+        if (!replace && running != null && running.isPlaying && running.mediaItemCount > 1 &&
+            running.mediaItemCount == _queue.value.size) {
+            val queued = _queue.value
+            val existing = queued.indexOfFirst { it.id == track.id }
+            val sameList = queued.map { it.id }.toSet() == activeList.map { it.id }.toSet()
+            if (sameList && existing >= 0) {
+                running.seekTo(existing, 0L)
+            } else {
+                val at = (running.currentMediaItemIndex + 1).coerceIn(0, queued.size)
+                running.addMediaItem(at, toMediaItem(track))
+                _queue.value = queued.toMutableList().apply { add(at, track) }
+                running.seekTo(at, 0L)
+            }
+            running.play()
+            selectCurrentTrack(track)
+            return
+        }
         _queue.value = activeList
         val idx = activeList.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
         controller?.let { mc ->
@@ -659,7 +679,7 @@ class PlayerViewModel @Inject constructor(
 
     fun playAfternoonMix() {
         val list = allTracks.value.sortedByDescending { it.playCount + if (it.isFavorite) 3 else 0 }.take(60).shuffled().take(30)
-        if (list.isNotEmpty()) playTrack(list.first(), list)
+        if (list.isNotEmpty()) playTrack(list.first(), list, replace = true)
     }
 
     private fun announceNewSongs() {
@@ -680,7 +700,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     private val backupPrefs = listOf("aurelia_ui_prefs_v33", "aurelia_downloads", "aurelia_smart_rules",
-        "aurelia_translate_v1", "aurelia_countries", "aurelia_about_v3", "aurelia_theme")
+        "aurelia_translate_v1", "aurelia_countries", "aurelia_tag_edits", "aurelia_backup", "aurelia_about_v3", "aurelia_theme")
 
     /** Songs are stored by artist and title so a backup also restores on another phone. */
     private fun songKey(t: Track) = "${t.artist}\u0001${t.title}".lowercase()
@@ -1181,8 +1201,8 @@ class PlayerViewModel @Inject constructor(
             "${it.title} ${it.artist} ${it.album} ${it.genre}".contains(query, true)
         }.ifEmpty { allTracks.value.filter { query.contains(it.title, true) || query.contains(it.artist, true) } }
         when (action.optString("type")) {
-            "play" -> if (found.isNotEmpty()) playTrack(found.first(), found)
-            "shuffle" -> found.ifEmpty { allTracks.value }.shuffled().let { if (it.isNotEmpty()) playTrack(it.first(), it) }
+            "play" -> if (found.isNotEmpty()) playTrack(found.first(), found, replace = true)
+            "shuffle" -> found.ifEmpty { allTracks.value }.shuffled().let { if (it.isNotEmpty()) playTrack(it.first(), it, replace = true) }
             "queue" -> enqueueMultiple(found, false)
             "pause" -> controller?.pause()
             "resume" -> controller?.play()

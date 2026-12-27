@@ -163,6 +163,7 @@ fun AureliaNowPlaying(
 
     var storyOpen by remember { mutableStateOf(false) }
     var showLyrics by remember { mutableStateOf(startWithLyrics) }
+    androidx.activity.compose.BackHandler(enabled = showLyrics && !startWithLyrics) { showLyrics = false }
     var showManualSearch by remember { mutableStateOf(false) }
     var seekDrag by remember { mutableStateOf<Float?>(null) }
     var artDragX by remember { mutableFloatStateOf(0f) }
@@ -288,7 +289,7 @@ fun AureliaNowPlaying(
                         .weight(1f)
                         .padding(horizontal = 10.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .clickable { onClose(); openedAlbum = track.album }
+                        .clickable { openedAlbum = track.album }
                         .padding(vertical = 2.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
@@ -380,9 +381,9 @@ fun AureliaNowPlaying(
                             onShuffle = { viewModel.toggleShuffle() },
                             onRepeat = { viewModel.cycleRepeat() },
                             onFavorite = { viewModel.toggleFavorite(track) },
-                            onOpenArtist = { name -> onClose(); openedArtist = name },
+                            onOpenArtist = { name -> openedArtist = name },
                             onOpenStory = { storyOpen = true },
-                            onOpenAlbum = { onClose(); openedAlbum = track.album }
+                            onOpenAlbum = { openedAlbum = track.album }
                         )
                     }
                 }
@@ -499,9 +500,9 @@ fun AureliaNowPlaying(
                                 onShuffle = { viewModel.toggleShuffle() },
                                 onRepeat = { viewModel.cycleRepeat() },
                                 onFavorite = { viewModel.toggleFavorite(track) },
-                                onOpenArtist = { name -> onClose(); openedArtist = name },
+                                onOpenArtist = { name -> openedArtist = name },
                                 onOpenStory = { storyOpen = true },
-                                onOpenAlbum = { onClose(); openedAlbum = track.album }
+                                onOpenAlbum = { openedAlbum = track.album }
                             )
                         }
                     }
@@ -966,7 +967,8 @@ private fun SyncedLyricsPanel(
                                     Spacer(Modifier.height(2.dp))
                                     Text(
                                         text = trans,
-                                        color = if (isActive) Color(0xFF9BE7FF) else Color(0xC2CBE4FF),
+                                        color = if (lightMode) (if (isActive) Color(0xFF0A55A8) else Color(0xFF2B4C78))
+                                            else (if (isActive) Color(0xFF9BE7FF) else Color(0xC2CBE4FF)),
                                         fontSize = if (isActive) (fSize * 0.68f).sp else (fSize * 0.58f).sp,
                                         fontWeight = FontWeight.Medium
                                     )

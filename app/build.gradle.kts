@@ -14,13 +14,24 @@ android {
         applicationId = "com.aurelia.player"
         minSdk = 26
         targetSdk = 35
-        versionCode = 27
-        versionName = "3.17.0"
+        versionCode = 28
+        versionName = "3.18.0"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
     }
 
+    // One permanent key from GitHub secrets, so every build installs over the last one.
+    signingConfigs {
+        getByName("debug") {
+            System.getenv("AURELIA_KEYSTORE")?.let { path ->
+                storeFile = file(path)
+                storePassword = System.getenv("AURELIA_KEY_PASSWORD")
+                keyAlias = "aurelia"
+                keyPassword = System.getenv("AURELIA_KEY_PASSWORD")
+            }
+        }
+    }
     buildTypes {
         release {
             isMinifyEnabled = false

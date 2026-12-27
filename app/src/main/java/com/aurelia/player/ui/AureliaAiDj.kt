@@ -234,7 +234,7 @@ fun AiDjScreen(viewModel: PlayerViewModel, onOpenPlayer: () -> Unit) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     LiquidGlassCapsule(
                                         selected = true,
-                                        onClick = { viewModel.playTrack(recTracks.first(), recTracks); onOpenPlayer() },
+                                        onClick = { viewModel.playTrack(recTracks.first(), recTracks, replace = true); onOpenPlayer() },
                                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                                     ) {
                                         Icon(Icons.Rounded.PlayArrow, null, tint = AureliaPalette.inkPrimary, modifier = Modifier.size(15.dp))

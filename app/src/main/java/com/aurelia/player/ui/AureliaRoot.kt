@@ -194,8 +194,14 @@ fun AureliaRoot(viewModel: PlayerViewModel) {
 
     TrackMenu(viewModel)
 
+    val tabHistory = remember { mutableListOf<AppTab>() }
+    LaunchedEffect(activeTab) {
+        tabHistory.remove(activeTab)
+        tabHistory.add(activeTab)
+    }
     BackHandler(enabled = !showQueue && !showNowPlaying && activeTab != AppTab.HOME) {
-        activeTab = AppTab.HOME
+        tabHistory.remove(activeTab)
+        activeTab = tabHistory.lastOrNull() ?: AppTab.HOME
     }
     BackHandler(enabled = showQueue || showNowPlaying) {
         if (showQueue) showQueue = false else { showNowPlaying = false; startWithLyrics = false }

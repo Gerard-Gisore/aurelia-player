@@ -377,7 +377,7 @@ fun SongListScreen(
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 LiquidGlassCapsule(
                                     selected = true,
-                                    onClick = { displayed.firstOrNull()?.let { viewModel.playTrack(it, displayed); onClose() } },
+                                    onClick = { displayed.firstOrNull()?.let { viewModel.playTrack(it, displayed, replace = true); onClose() } },
                                     modifier = Modifier.weight(1f),
                                     contentPadding = PaddingValues(vertical = 11.dp)
                                 ) {
@@ -388,7 +388,7 @@ fun SongListScreen(
                                 }
                                 LiquidGlassCapsule(
                                     selected = false,
-                                    onClick = { val s = displayed.shuffled(); s.firstOrNull()?.let { viewModel.playTrack(it, s); onClose() } },
+                                    onClick = { val s = displayed.shuffled(); s.firstOrNull()?.let { viewModel.playTrack(it, s, replace = true); onClose() } },
                                     modifier = Modifier.weight(1f),
                                     contentPadding = PaddingValues(vertical = 11.dp)
                                 ) {
@@ -707,7 +707,7 @@ fun AlbumDetailScreen(
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 LiquidGlassCapsule(
                                     selected = true,
-                                    onClick = { first?.let { viewModel.playTrack(it, tracks) } },
+                                    onClick = { first?.let { viewModel.playTrack(it, tracks, replace = true) } },
                                     modifier = Modifier.weight(1f),
                                     contentPadding = PaddingValues(vertical = 11.dp)
                                 ) {
@@ -718,7 +718,7 @@ fun AlbumDetailScreen(
                                 }
                                 LiquidGlassCapsule(
                                     selected = false,
-                                    onClick = { val s = tracks.shuffled(); s.firstOrNull()?.let { viewModel.playTrack(it, s) } },
+                                    onClick = { val s = tracks.shuffled(); s.firstOrNull()?.let { viewModel.playTrack(it, s, replace = true) } },
                                     modifier = Modifier.weight(1f),
                                     contentPadding = PaddingValues(vertical = 11.dp)
                                 ) {
@@ -873,7 +873,7 @@ fun ArtistDetailScreen(
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     LiquidGlassCapsule(
                                         selected = true,
-                                        onClick = { artistTracks.firstOrNull()?.let { viewModel.playTrack(it, artistTracks) } },
+                                        onClick = { artistTracks.firstOrNull()?.let { viewModel.playTrack(it, artistTracks, replace = true) } },
                                         modifier = Modifier.weight(1f),
                                         contentPadding = PaddingValues(vertical = 11.dp)
                                     ) {
@@ -884,7 +884,7 @@ fun ArtistDetailScreen(
                                     }
                                     LiquidGlassCapsule(
                                         selected = false,
-                                        onClick = { val s = artistTracks.shuffled(); s.firstOrNull()?.let { viewModel.playTrack(it, s) } },
+                                        onClick = { val s = artistTracks.shuffled(); s.firstOrNull()?.let { viewModel.playTrack(it, s, replace = true) } },
                                         modifier = Modifier.weight(1f),
                                         contentPadding = PaddingValues(vertical = 11.dp)
                                     ) {

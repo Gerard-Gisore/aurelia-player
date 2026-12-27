@@ -270,6 +270,11 @@ object YtDlpDownloadManager {
         addOption("-o", "${dir.absolutePath}/%(title).120B [%(id)s].%(ext)s")
         addOption("--newline")
         addOption("--ignore-errors")
+        // Some mobile networks have broken IPv6 routes to YouTube.
+        addOption("--force-ipv4")
+        addOption("--socket-timeout", "30")
+        addOption("--retries", "10")
+        addOption("--fragment-retries", "10")
         addOption("-x")
         val f = prefs.format
         if (f == AudioFormat.M4A) {

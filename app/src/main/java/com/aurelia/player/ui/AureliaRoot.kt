@@ -195,6 +195,13 @@ fun AureliaRoot(viewModel: PlayerViewModel) {
 
     TrackMenu(viewModel)
 
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    LaunchedEffect(activeTab, showNowPlaying, showQueue) {
+        focusManager.clearFocus()
+        keyboard?.hide()
+    }
+
     val tabHistory = remember { mutableListOf<AppTab>() }
     LaunchedEffect(activeTab) {
         tabHistory.remove(activeTab)
@@ -882,7 +889,9 @@ private fun LibraryScreen(
                             LiquidGlassPanel(modifier = Modifier.fillMaxWidth(), tier = GlassTier.SUBTLE, contentPadding = PaddingValues(24.dp)) {
                                 Text(
                                     if (filter == "Favorites") "No favorites yet. Tap ♥ on any song or double-tap artwork."
-                                    else "No songs found.",
+                                    else if (query.isBlank()) "No songs found."
+                                    else if (viewModel.isOnline.collectAsState().value) "Searching on the internet…"
+                                    else "Connect to the internet to expand the search.",
                                     color = AureliaPalette.inkSecondary,
                                     fontSize = 14.sp
                                 )

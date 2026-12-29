@@ -224,6 +224,7 @@ fun SongListScreen(
     var showSearch by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
     var showEditDialog by remember { mutableStateOf(false) }
+    var expandedId by remember { mutableStateOf(0L) }
 
     val displayed = remember(list, filterQuery) {
         if (filterQuery.isBlank()) list
@@ -439,10 +440,13 @@ fun SongListScreen(
                         TrackRowItem(
                             track = track,
                             isCurrent = track.id == current?.id,
-                            onClick = { viewModel.playTrack(track, displayed) },
+                            onClick = { if (expandedId != track.id) expandedId = track.id else viewModel.playTrack(track, displayed) },
                             onSwipeAction = { handleSwipe(track, it) },
                             onMenuClick = { menuTrack = track }
                         )
+                        androidx.compose.animation.AnimatedVisibility(visible = expandedId == track.id) {
+                            RowActions(viewModel, track) { viewModel.playTrack(track, displayed) }
+                        }
                         if (idx < displayed.lastIndex) LiquidGlassDivider(Modifier.padding(start = 70.dp, end = 12.dp))
                     }
                 }
@@ -609,7 +613,16 @@ fun OnlineTrackGlassRow(
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.clickable {
                     val link = android.net.Uri.parse("https://open.spotify.com/search/" + android.net.Uri.encode("${item.artist} ${item.title}"))
-                    runCatching { spotifyContext.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, link)) }
+                    // Ask the Spotify app to play this exact title and artist; search is only the fallback.
+                    val play = android.content.Intent(android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH)
+                        .setPackage("com.spotify.music")
+                        .putExtra(android.provider.MediaStore.EXTRA_MEDIA_FOCUS, android.provider.MediaStore.Audio.Media.ENTRY_CONTENT_TYPE)
+                        .putExtra(android.provider.MediaStore.EXTRA_MEDIA_TITLE, item.title)
+                        .putExtra(android.provider.MediaStore.EXTRA_MEDIA_ARTIST, item.artist)
+                        .putExtra(android.app.SearchManager.QUERY, "${item.title} ${item.artist}")
+                    runCatching { spotifyContext.startActivity(play) }.onFailure {
+                        runCatching { spotifyContext.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, link)) }
+                    }
                 }.padding(vertical = 4.dp))
         }
         if (task != null && !inLibrary) {

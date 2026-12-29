@@ -361,6 +361,7 @@ private fun StatsSheet(viewModel: PlayerViewModel, onClose: () -> Unit) {
     val context = LocalContext.current.applicationContext
     val tracks by viewModel.allTracks.collectAsState()
     var days by remember { mutableIntStateOf(30) }
+    var section by remember { mutableStateOf<Pair<String, List<Track>>?>(null) }
     var log by remember { mutableStateOf(emptyList<Play>()) }
     LaunchedEffect(Unit) { log = withContext(Dispatchers.IO) { PlayLog.read(context) } }
     val s = remember(log, tracks, days) { compute(log, tracks, days) }
@@ -440,7 +441,7 @@ private fun StatsSheet(viewModel: PlayerViewModel, onClose: () -> Unit) {
                         s.albums.take(6).forEach { (album, n) ->
                             val list = tracks.filter { it.album == album }
                             list.firstOrNull()?.let { first ->
-                                Column(Modifier.width(130.dp).clickable { viewModel.playTrack(first, list, replace = true) }) {
+                                Column(Modifier.width(130.dp).clickable { section = album to list }) {
                                     TrackArt(first, size = 130, corner = 18)
                                     Text(album, color = AureliaPalette.inkPrimary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text("$n plays", color = AureliaPalette.inkSecondary, fontSize = 11.sp)
@@ -453,7 +454,8 @@ private fun StatsSheet(viewModel: PlayerViewModel, onClose: () -> Unit) {
                     val total = s.genres.sumOf { it.second }.coerceAtLeast(1)
                     Row {
                         s.genres.forEach { (genre, n) ->
-                            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Column(Modifier.weight(1f).clickable { section = genre to tracks.filter { it.genre == genre } },
+                                horizontalAlignment = Alignment.CenterHorizontally) {
                                 Box(contentAlignment = Alignment.Center) {
                                     CircularProgressIndicator(progress = { n.toFloat() / total }, modifier = Modifier.size(56.dp), color = accent)
                                     Text("$n", color = AureliaPalette.inkPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
@@ -465,6 +467,7 @@ private fun StatsSheet(viewModel: PlayerViewModel, onClose: () -> Unit) {
                 }
             }
         }
+        section?.let { (name, list) -> SongListScreen(viewModel, name, list, { section = null }) }
     }
 }
 

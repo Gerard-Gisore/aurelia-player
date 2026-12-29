@@ -198,8 +198,9 @@ object YtDlpDownloadManager {
                     if (attempt == 1 || state == null || state == DownloadStatus.PAUSED || state == DownloadStatus.QUEUED) throw e
                     edit(id) { it.copy(log = (it.log + "\nRetrying with the newest yt-dlp\n" + e.message).takeLast(4000)) }
                     autoUpdate(app, force = true)
+                    continue // keep the song-only search for the retry
                 }
-                if (target.contains("/search?")) target = "ytsearch1:${task.label} audio"
+                if (target.contains("/search?")) target = "ytsearch1:${task.label} official audio"
             }
         } catch (e: CancellationException) {
             throw e
@@ -276,6 +277,8 @@ object YtDlpDownloadManager {
         addOption("--retries", "10")
         addOption("--fragment-retries", "10")
         addOption("-x")
+        // Cuts skits, intros and outros that are not part of the song, so lyrics stay in time.
+        addOption("--sponsorblock-remove", "music_offtopic")
         val f = prefs.format
         if (f == AudioFormat.M4A) {
             addOption("-f", "ba[ext=m4a]/ba/b")

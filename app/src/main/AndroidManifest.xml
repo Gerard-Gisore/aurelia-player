@@ -25,6 +25,8 @@
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTop"
+            android:screenOrientation="fullUser"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
             android:theme="@style/Theme.Aurelia"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>

@@ -182,6 +182,8 @@ fun HomeScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
+                ProfileAvatar()
+                androidx.compose.foundation.layout.Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(if (AureliaUiPrefs.userName.isBlank()) greeting() else "${greeting()}, ${AureliaUiPrefs.userName}", color = AureliaPalette.inkPrimary, fontSize = 28.sp, fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.4).sp)
                     Text("${tracks.size} songs in your library", color = AureliaPalette.inkSecondary, fontSize = 12.5.sp)

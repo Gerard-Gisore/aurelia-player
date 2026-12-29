@@ -119,6 +119,27 @@ private fun LockScreen(player: MediaController?, onClose: () -> Unit) {
                 Text(now.lyric, color = AureliaPalette.inkPrimary, fontSize = 15.sp, textAlign = TextAlign.Center,
                     maxLines = 6, modifier = Modifier.fillMaxWidth())
             }
+            var position by remember { mutableStateOf(0f) }
+            var modes by remember { mutableStateOf(false to 0) }
+            LaunchedEffect(player) {
+                while (true) {
+                    player?.let {
+                        position = if (it.duration > 0) (it.currentPosition.toFloat() / it.duration).coerceIn(0f, 1f) else 0f
+                        modes = it.shuffleModeEnabled to it.repeatMode
+                    }
+                    delay(500)
+                }
+            }
+            androidx.compose.material3.Slider(position, { v ->
+                position = v
+                player?.let { if (it.duration > 0) it.seekTo((v * it.duration).toLong()) }
+            })
+            Row(horizontalArrangement = Arrangement.spacedBy(32.dp)) {
+                Text(if (modes.first) "Shuffle on" else "Shuffle off", color = AureliaPalette.inkPrimary,
+                    modifier = Modifier.clickable { player?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } })
+                Text(listOf("Repeat off", "Repeat one", "Repeat all")[modes.second], color = AureliaPalette.inkPrimary,
+                    modifier = Modifier.clickable { player?.let { it.repeatMode = (it.repeatMode + 1) % 3 } })
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(22.dp), verticalAlignment = Alignment.CenterVertically) {
                 LiquidGlassButton(onClick = { player?.seekToPrevious() }, size = 60.dp, dome = true) {
                     Text("◀◀", color = Color(0xFF12336F), fontSize = 14.sp)

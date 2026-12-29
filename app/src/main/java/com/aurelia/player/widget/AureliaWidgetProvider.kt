@@ -184,6 +184,17 @@ class AureliaWidgetProvider : AppWidgetProvider() {
             )
         }
 
+        /** Square crop with the same soft corners as the glass panel. */
+        private fun rounded(source: Bitmap): Bitmap {
+            val side = minOf(source.width, source.height)
+            val square = Bitmap.createBitmap(source, (source.width - side) / 2, (source.height - side) / 2, side, side)
+            val out = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
+            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+            paint.shader = android.graphics.BitmapShader(square, android.graphics.Shader.TileMode.CLAMP, android.graphics.Shader.TileMode.CLAMP)
+            android.graphics.Canvas(out).drawRoundRect(0f, 0f, side.toFloat(), side.toFloat(), side * 0.2f, side * 0.2f, paint)
+            return out
+        }
+
         private fun updateSingle(context: Context, manager: AppWidgetManager, widgetId: Int) {
             val views = RemoteViews(context.packageName, R.layout.widget_aurelia)
             views.setTextViewText(R.id.widget_title, WidgetState.title)
@@ -195,7 +206,13 @@ class AureliaWidgetProvider : AppWidgetProvider() {
             )
             (loadArt(context, WidgetState.trackUri) ?: WidgetState.trackUri?.let {
                 BitmapFactory.decodeFile(ArtStore.trackArt(context, it).path)?.let { b -> Bitmap.createScaledBitmap(b, 180, 180, true) }
-            })?.let { views.setImageViewBitmap(R.id.widget_art, it) }
+            })?.let { views.setImageViewBitmap(R.id.widget_art, rounded(it)) }
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                val tall = manager.getAppWidgetOptions(widgetId).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT) >= 220
+                val side = if (tall) 96f else 50f
+                views.setViewLayoutWidth(R.id.widget_art, side, android.util.TypedValue.COMPLEX_UNIT_DIP)
+                views.setViewLayoutHeight(R.id.widget_art, side, android.util.TypedValue.COMPLEX_UNIT_DIP)
+            }
 
             val openIntent = PendingIntent.getActivity(
                 context, 0, Intent(context, MainActivity::class.java),

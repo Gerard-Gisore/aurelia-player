@@ -427,6 +427,8 @@ class PlayerViewModel @Inject constructor(
         getApplication<Application>().getSharedPreferences("aurelia_tag_edits", 0).edit()
             .putString(id.toString(), edit.toString()).apply()
         _enrichedMeta.value = _enrichedMeta.value - id
+        _rawTracks.value = applyEdits(_rawTracks.value)
+        _currentTrack.value = _currentTrack.value?.let { applyEdits(listOf(it)).first() }
     }
 
     /** Daily, weekly or monthly copies in Download/Aurelia/Backups, keeping only the newest few. */
@@ -1182,6 +1184,23 @@ class PlayerViewModel @Inject constructor(
         playlistDao.insert(pl.copy(trackIdsCsv = (ids + track.id.toString()).distinct().joinToString(",")))
     }
 
+    /** Adds the 50 newest songs to the playlist that already holds most of that artist, else that genre. */
+    private fun fileNewSongs(): String {
+        val byId = _rawTracks.value.associateBy { it.id }
+        val lists = playlists.value.map { p -> p to p.trackIdsCsv.split(",").mapNotNull { byId[it.toLongOrNull()] } }
+        val used = lists.flatMap { it.second }.map { it.id }.toSet()
+        val picks = _rawTracks.value.sortedByDescending { it.dateAdded }.take(50).filter { it.id !in used }.mapNotNull { t ->
+            fun best(match: (Track) -> Boolean) = lists.map { it.first to it.second.count(match) }
+                .filter { it.second > 0 }.maxByOrNull { it.second }?.first
+            val target = best { it.artist.equals(t.artist, true) }
+                ?: if (MetadataEnricher.isGenericGenre(t.genre)) null else best { it.genre.equals(t.genre, true) }
+            target?.let { it to t }
+        }.groupBy({ it.first }, { it.second })
+        picks.forEach { (list, songs) -> addMultipleToPlaylist(list, songs) }
+        return if (picks.isEmpty()) "No new songs matched your existing playlists."
+        else picks.entries.joinToString("\n", "Updated:\n") { "• ${it.key.name}: +${it.value.size}" }
+    }
+
     fun addMultipleToPlaylist(pl: PlaylistEntity, tracksToAdd: List<Track>) = viewModelScope.launch {
         AureliaToast.show("Added ${tracksToAdd.size} songs to ${pl.name}")
         val ids = pl.trackIdsCsv.split(",").filter { it.isNotBlank() }
@@ -1245,6 +1264,11 @@ class PlayerViewModel @Inject constructor(
     fun askAi(question: String) {
         if (question.isBlank() || _aiThinking.value) return
         _aiMessages.value = _aiMessages.value + AiMessage(isUser = true, text = question.trim())
+        // Filing new songs into existing playlists is done on the phone, so it works when Gemini is busy.
+        if (question.contains("update", true) && question.contains("playlist", true)) {
+            _aiMessages.value = _aiMessages.value + AiMessage(isUser = false, text = fileNewSongs())
+            return
+        }
         _aiThinking.value = true
         viewModelScope.launch {
             val reply = geminiService.ask(

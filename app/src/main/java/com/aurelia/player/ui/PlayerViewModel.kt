@@ -238,6 +238,7 @@ class PlayerViewModel @Inject constructor(
 
     private fun watchDevices() {
         startEqRules()
+        saveForOffline()
         val am = getApplication<Application>().getSystemService(android.media.AudioManager::class.java)
         fun refresh() {
             // 3/4 wired, 8 Bluetooth, 11/22 USB, 26/27 LE Audio
@@ -1160,11 +1161,15 @@ class PlayerViewModel @Inject constructor(
         _queue.value = _queue.value.take(keep)
     }
 
+    private fun markNext(item: androidx.media3.common.MediaItem, stamp: Long) = item.buildUpon().setMediaMetadata(
+        item.mediaMetadata.buildUpon().setExtras(android.os.Bundle().apply { putLong("playNext", stamp) }).build()
+    ).build()
+
     fun enqueue(track: Track, next: Boolean) {
         val mc = controller ?: return
         if (mc.mediaItemCount == 0) { playTrack(track, listOf(track)); return }
         val at = if (next) mc.currentMediaItemIndex + 1 else mc.mediaItemCount
-        mc.addMediaItem(at, toMediaItem(track))
+        mc.addMediaItem(at, if (next) markNext(toMediaItem(track), System.currentTimeMillis()) else toMediaItem(track))
         _queue.value = _queue.value.toMutableList().apply { add(at.coerceIn(0, size), track) }
         AureliaToast.show(if (next) "Playing next: ${track.title}" else "Added to queue")
     }
@@ -1175,7 +1180,8 @@ class PlayerViewModel @Inject constructor(
         AureliaToast.show(if (next) "Playing ${tracksToAdd.size} songs next" else "Added ${tracksToAdd.size} songs to queue")
         if (mc.mediaItemCount == 0) { playTrack(tracksToAdd.first(), tracksToAdd); return }
         val at = if (next) mc.currentMediaItemIndex + 1 else mc.mediaItemCount
-        mc.addMediaItems(at, tracksToAdd.map(::toMediaItem))
+        val stamp = System.currentTimeMillis()
+        mc.addMediaItems(at, tracksToAdd.map { if (next) markNext(toMediaItem(it), stamp) else toMediaItem(it) })
         _queue.value = _queue.value.toMutableList().apply { addAll(at.coerceIn(0, size), tracksToAdd) }
     }
 

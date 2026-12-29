@@ -558,7 +558,7 @@ fun AureliaNowPlaying(
                 }
                 items(similar.size) { k ->
                     val t = similar[k]
-                    Row(Modifier.fillMaxWidth().clickable { viewModel.playTrack(t, similar) }.padding(horizontal = 20.dp, vertical = 8.dp),
+                    Row(Modifier.fillMaxWidth().clickable { if (revealedSong != t.id) revealedSong = t.id else viewModel.playTrack(t, similar) }.padding(horizontal = 20.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         TrackArt(t, size = 46, corner = 12)
                         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
@@ -566,6 +566,7 @@ fun AureliaNowPlaying(
                             Text(t.artist, color = artistInk(), fontSize = 12.sp, maxLines = 1)
                         }
                     }
+                    if (revealedSong == t.id) RowActions(viewModel, t) { viewModel.playTrack(t, similar) }
                 }
                 items(related.size) { k ->
                     val item = related[k]
@@ -1253,7 +1254,7 @@ fun AureliaQueue(viewModel: PlayerViewModel, onClose: () -> Unit) {
                                 onDragCancel = { x = 0f }
                             ) { _, d -> x += d }
                         }
-                        .clickable { viewModel.playTrack(t, queue) }
+                        .clickable { menuTrack = t }
                         .padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {

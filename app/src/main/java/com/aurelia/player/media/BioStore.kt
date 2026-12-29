@@ -70,8 +70,37 @@ object BioStore {
                 return found
             }
         }
-        return NONE
+        // Lesser-known names: try TheAudioDB (public test key), then French Wikipedia.
+        val more = audioDb(name, artist, album) ?: french(name, artist, album) ?: return NONE
+        prefs.edit().putString(query, more).apply()
+        return more
     }
+
+    private fun audioDb(name: String, artist: String, album: Boolean): String? = runCatching {
+        fun enc(v: String) = URLEncoder.encode(v, "UTF-8")
+        val base = "https://www.theaudiodb.com/api/v1/json/123/"
+        val url = if (!album) base + "search.php?s=" + enc(name) else base + "searchalbum.php?s=" + enc(artist) + "&a=" + enc(name)
+        if (album && artist.isBlank()) return null
+        val row = JSONObject(getText(url)).getJSONArray(if (album) "album" else "artists").getJSONObject(0)
+        if (norm(row.getString(if (album) "strAlbum" else "strArtist")) != norm(name)) return null
+        val field = listOf(if (album) "strDescriptionEN" else "strBiographyEN", if (album) "strDescription" else "strBiography")
+            .firstOrNull { !row.isNull(it) && row.optString(it).length > 40 } ?: return null
+        name + "\n\n" + row.getString(field).trim() + "\n\nSource: TheAudioDB"
+    }.getOrNull()
+
+    private fun french(name: String, artist: String, album: Boolean): String? = runCatching {
+        val pages = JSONObject(getText(
+            "https://fr.wikipedia.org/w/api.php?action=query&format=json&prop=extracts&exintro=1&explaintext=1" +
+                "&generator=search&gsrlimit=6&gsrsearch=" + URLEncoder.encode("$name $artist".trim(), "UTF-8")
+        )).getJSONObject("query").getJSONObject("pages")
+        val words = Regex(if (album) "(?i)\\b(album|mixtape)\\b" else "(?i)\\b(chanteu|rappeu|musicien|auteur-compositeur|groupe)")
+        pages.keys().asSequence().map { pages.getJSONObject(it) }.sortedBy { it.optInt("index") }
+            .firstOrNull {
+                norm(it.optString("title").substringBefore(" (")) == norm(name) &&
+                    words.containsMatchIn(it.optString("extract").take(400)) &&
+                    (!album || artist.isBlank() || norm(it.optString("extract")).contains(norm(artist)))
+            }?.let { it.getString("title") + "\n\n" + it.getString("extract").trim() + "\n\nSource: Wikipédia (FR)" }
+    }.getOrNull()
 }
 
 /** Where each artist is from (MusicBrainz), saved for offline use. */
@@ -90,7 +119,31 @@ object Countries {
     fun nameOf(artist: String): String = code(artist).let { if (it.isBlank()) "" else name(it) }
     fun flag(code: String): String =
         if (code.length != 2) "🏳" else code.uppercase().map { String(Character.toChars(0x1F1E6 + (it - 'A'))) }.joinToString("")
-    fun known(artist: String) = codes.containsKey(norm(main(artist)))
+    private val tried = java.util.Collections.synchronizedSet(HashSet<String>())
+
+    /** Blank results from earlier runs are tried again once per app start. */
+    fun known(artist: String) = norm(main(artist)).let { !codes[it].isNullOrBlank() || it in tried }
+
+    private fun audioDbCountry(name: String): String? = runCatching {
+        val row = JSONObject(getText("https://www.theaudiodb.com/api/v1/json/123/search.php?s=" +
+            URLEncoder.encode(name, "UTF-8"))).getJSONArray("artists").getJSONObject(0)
+        if (norm(row.getString("strArtist")) != norm(name)) return null
+        row.optString("strCountryCode").uppercase().takeIf { it in Locale.getISOCountries() }
+    }.getOrNull()
+
+    private val DEMONYMS = ("Rwandan:RW Burundian:BI Ugandan:UG Kenyan:KE Tanzanian:TZ Congolese:CD Nigerian:NG Ghanaian:GH " +
+        "South-African:ZA Ivorian:CI Senegalese:SN Cameroonian:CM Malian:ML Ethiopian:ET Zambian:ZM Zimbabwean:ZW Angolan:AO " +
+        "Egyptian:EG Moroccan:MA American:US British:GB English:GB Scottish:GB Irish:IE Canadian:CA Jamaican:JM Trinidadian:TT " +
+        "Barbadian:BB French:FR Belgian:BE German:DE Dutch:NL Swedish:SE Norwegian:NO Danish:DK Italian:IT Spanish:ES " +
+        "Portuguese:PT Australian:AU Brazilian:BR Colombian:CO Mexican:MX Argentine:AR Cuban:CU Japanese:JP Korean:KR Indian:IN")
+        .split(" ").associate { it.substringBefore(":").replace("-", " ") to it.substringAfter(":") }
+
+    /** The first nationality named in the biography's opening lines. */
+    private fun bioCountry(c: Context, name: String): String? {
+        val head = BioStore.about(c, "$name musician", false).takeIf { it != BioStore.NONE }?.substringAfter("\n\n")?.take(250) ?: return null
+        return DEMONYMS.entries.mapNotNull { (word, code) -> head.indexOf(word).takeIf { it >= 0 }?.let { it to code } }
+            .minByOrNull { it.first }?.second
+    }
 
     /** One request; MusicBrainz allows about one per second. Blocking. */
     fun lookUp(c: Context, artist: String) {
@@ -100,7 +153,9 @@ object Countries {
                 URLEncoder.encode("artist:\"$wanted\"", "UTF-8"))).getJSONArray("artists")
             val match = (0 until found.length()).map { found.getJSONObject(it) }
                 .firstOrNull { norm(it.optString("name")) == norm(wanted) && it.optInt("score") >= 90 }
-            val code = match?.optString("country").orEmpty().takeIf { it.length == 2 && it != "XW" && it != "XE" }.orEmpty()
+            val code = match?.optString("country").orEmpty().takeIf { it.length == 2 && it != "XW" && it != "XE" }
+                ?: audioDbCountry(wanted) ?: bioCountry(c, wanted) ?: ""
+            tried.add(norm(wanted))
             prefs(c).edit().putString(norm(wanted), code).apply()
             codes = codes + (norm(wanted) to code)
         }

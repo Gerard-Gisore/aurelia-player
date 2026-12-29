@@ -47,6 +47,42 @@ class AureliaPlaybackService : MediaSessionService() {
     private lateinit var player: ExoPlayer
 
     @OptIn(UnstableApi::class)
+    /** With shuffle on, "Play next" songs are moved to the front of the shuffle order; the rest stays shuffled. */
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    private fun keepPlayNextFirst() {
+        val played = HashSet<String>()
+        fun key(i: Int): Pair<Long, String>? {
+            val item = player.getMediaItemAt(i)
+            val stamp = item.mediaMetadata.extras?.getLong("playNext", 0L) ?: 0L
+            return if (stamp > 0L) stamp to "$stamp:${item.mediaId}" else null
+        }
+        fun arrange() {
+            val current = player.currentMediaItemIndex
+            if (player.mediaItemCount == 0) return
+            key(current)?.let { played.add(it.second) }
+            if (!player.shuffleModeEnabled) return
+            val pending = (0 until player.mediaItemCount)
+                .filter { i -> i != current && key(i)?.let { it.second !in played } == true }
+                .sortedByDescending { key(it)!!.first }
+            if (pending.isEmpty()) return
+            val timeline = player.currentTimeline
+            val order = ArrayList<Int>()
+            var i = timeline.getFirstWindowIndex(true)
+            while (i != androidx.media3.common.C.INDEX_UNSET && order.size < timeline.windowCount) {
+                order.add(i)
+                i = timeline.getNextWindowIndex(i, Player.REPEAT_MODE_OFF, true)
+            }
+            val wanted = ArrayList(order).apply { removeAll(pending.toSet()); addAll(indexOf(current) + 1, pending) }
+            if (wanted != order) player.setShuffleOrder(
+                androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder(wanted.toIntArray(), System.nanoTime()))
+        }
+        player.addListener(object : Player.Listener {
+            override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) = arrange()
+            override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) = arrange()
+            override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) = arrange()
+        })
+    }
+
     override fun onCreate() {
         super.onCreate()
         val attrs = AudioAttributes.Builder()
@@ -125,6 +161,7 @@ class AureliaPlaybackService : MediaSessionService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
+        keepPlayNextFirst()
         mediaSession = MediaSession.Builder(this, player)
             .setSessionActivity(openAppIntent)
             .setCallback(quickTools)

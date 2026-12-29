@@ -234,7 +234,7 @@ fun TrackActionSheet(viewModel: PlayerViewModel, track: Track, onClose: () -> Un
                 ActionLine("Play next") { viewModel.enqueue(track, true); AureliaToast.show("Playing next"); onClose() }
                 ActionLine("Add to queue") { viewModel.enqueue(track, false); AureliaToast.show("Added to queue"); onClose() }
                 ActionLine("Add to playlist") { page = "playlists" }
-                ActionLine("Go to artist") { section = track.artist to tracks.filter { it.artist == track.artist } }
+                ActionLine("Go to artist") { openedArtist = track.artist; onClose() }
                 ActionLine("Go to album") { section = track.album to tracks.filter { it.album == track.album } }
                 ActionLine("Go to genre") { section = track.genre to tracks.filter { it.genre == track.genre } }
                 ActionLine("Details") { page = "details" }
@@ -424,7 +424,7 @@ private fun StatsSheet(viewModel: PlayerViewModel, onClose: () -> Unit) {
                 }
                 StatCard("Top songs") {
                     s.songs.forEachIndexed { i, (t, n) ->
-                        Row(Modifier.fillMaxWidth().clickable { viewModel.playTrack(t, s.songs.map { it.first }) }.padding(vertical = 7.dp),
+                        Row(Modifier.fillMaxWidth().clickable { if (revealedSong != t.id) revealedSong = t.id else viewModel.playTrack(t, s.songs.map { it.first }) }.padding(vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically) {
                             Text("${i + 1}", color = accent, fontWeight = FontWeight.Bold, modifier = Modifier.width(24.dp))
                             TrackArt(t, size = 44, corner = 12)
@@ -434,6 +434,7 @@ private fun StatsSheet(viewModel: PlayerViewModel, onClose: () -> Unit) {
                             }
                             Text("$n", color = AureliaPalette.inkPrimary)
                         }
+                        if (revealedSong == t.id) RowActions(viewModel, t) { viewModel.playTrack(t, s.songs.map { it.first }) }
                     }
                 }
                 StatCard("Top albums") {
@@ -499,7 +500,7 @@ fun HomeShelves(viewModel: PlayerViewModel) {
                 Text(title, color = AureliaPalette.inkPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     names.forEach { name ->
-                        Column(Modifier.width(84.dp).clickable { section = name to tracks.filter { it.artist == name } },
+                        Column(Modifier.width(84.dp).clickable { openedArtist = name },
                             horizontalAlignment = Alignment.CenterHorizontally) {
                             Box(Modifier.size(84.dp).clip(CircleShape), contentAlignment = Alignment.Center) {
                                 tracks.firstOrNull { it.artist == name }?.let { TrackArt(it, size = 84, corner = 42) }
@@ -523,7 +524,7 @@ fun HomeShelves(viewModel: PlayerViewModel) {
             Text(title, color = AureliaPalette.inkPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 list.forEach { t ->
-                    Column(Modifier.width(100.dp).combinedClickable(onClick = { viewModel.playTrack(t, list) }, onLongClick = { menu = t })) {
+                    Column(Modifier.width(100.dp).combinedClickable(onClick = { menuTrack = t }, onLongClick = { menu = t })) {
                         TrackArt(t, size = 100, corner = 16)
                         Text(t.title, color = AureliaPalette.inkPrimary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(t.artist, color = artistInk(), fontSize = 11.sp, maxLines = 1)

@@ -1,5 +1,6 @@
 package com.aurelia.player.ui
 
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -216,6 +217,7 @@ fun TrackMenu(viewModel: PlayerViewModel) {
             LiquidGlassDivider()
             Spacer(Modifier.height(6.dp))
 
+            SheetActionRow(Icons.Rounded.PlayArrow, "Play now") { done { viewModel.playTrack(track) } }
             SheetActionRow(Icons.Rounded.PlaylistPlay, "Play next") { done { viewModel.enqueue(track, true) } }
             SheetActionRow(Icons.Rounded.QueueMusic, "Add to queue") { done { viewModel.enqueue(track, false) } }
             SheetActionRow(
@@ -356,3 +358,6 @@ fun PlaylistEditSheet(
         }
     }
 }
+
+/** The song whose options are open; a second tap on it plays. */
+var revealedSong by mutableStateOf(0L)

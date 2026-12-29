@@ -384,7 +384,7 @@ fun SongListScreen(
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 LiquidGlassCapsule(
                                     selected = true,
-                                    onClick = { displayed.firstOrNull()?.let { viewModel.playTrack(it, displayed, replace = true); onClose() } },
+                                    onClick = { displayed.firstOrNull()?.let { viewModel.playTrack(it, displayed, replace = true) } },
                                     modifier = Modifier.weight(1f),
                                     contentPadding = PaddingValues(vertical = 11.dp)
                                 ) {
@@ -395,7 +395,7 @@ fun SongListScreen(
                                 }
                                 LiquidGlassCapsule(
                                     selected = false,
-                                    onClick = { val s = displayed.shuffled(); s.firstOrNull()?.let { viewModel.playTrack(it, s, replace = true); onClose() } },
+                                    onClick = { val s = displayed.shuffled(); s.firstOrNull()?.let { viewModel.playTrack(it, s, replace = true) } },
                                     modifier = Modifier.weight(1f),
                                     contentPadding = PaddingValues(vertical = 11.dp)
                                 ) {
@@ -797,9 +797,10 @@ fun AlbumDetailScreen(
                             isCurrent = track.id == current?.id,
                             showAlbum = false,
                             trackNumber = idx + 1,
-                            onClick = { viewModel.playTrack(track, tracks) },
+                            onClick = { if (revealedSong != track.id) revealedSong = track.id else viewModel.playTrack(track, tracks) },
                             onMenuClick = { menuTrack = track }
                         )
+                        if (revealedSong == track.id) RowActions(viewModel, track) { viewModel.playTrack(track, tracks) }
                     }
                 }
                 item { Spacer(Modifier.height(18.dp)); RelatedAlbumsRow(artistName, viewModel) }
@@ -837,6 +838,13 @@ fun ArtistDetailScreen(
     var bioExpanded by remember { mutableStateOf(false) }
 
     LaunchedEffect(artistName) { bioText = viewModel.about("$artistName musician") }
+    val photoContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    var savedPhoto by remember(artistName) { mutableStateOf<String?>(null) }
+    LaunchedEffect(artistName) {
+        savedPhoto = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            com.aurelia.player.media.ArtStore.artistPhoto(photoContext, artistName)?.absolutePath
+        }
+    }
     LaunchedEffect(artistName) { relatedArtists = viewModel.fetchRelatedArtists(artistName) }
     LaunchedEffect(artistName) { externalProfile = viewModel.fetchExternalArtistProfile(artistName) }
 
@@ -847,7 +855,7 @@ fun ArtistDetailScreen(
         SheetBox(viewModel, onClose) {
             DetailGlassBackdrop(
                 albumTrack = artistTracks.firstOrNull(),
-                remoteArtUrl = externalProfile?.pictureUrl,
+                remoteArtUrl = savedPhoto ?: externalProfile?.pictureUrl,
                 preferAlbumArt = false
             )
             LazyColumn(
@@ -965,9 +973,10 @@ fun ArtistDetailScreen(
                             TrackRowItem(
                                 track = t,
                                 isCurrent = t.id == current?.id,
-                                onClick = { viewModel.playTrack(t, artistTracks) },
+                                onClick = { if (revealedSong != t.id) revealedSong = t.id else viewModel.playTrack(t, artistTracks) },
                                 onMenuClick = { menuTrack = t }
                             )
+                            if (revealedSong == t.id) RowActions(viewModel, t) { viewModel.playTrack(t, artistTracks) }
                         }
                     }
                 }
@@ -1015,6 +1024,15 @@ fun ArtistDetailScreen(
                     }
                 }
 
+                item {
+                    val online by viewModel.isOnline.collectAsState()
+                    Spacer(Modifier.height(18.dp))
+                    if (!online) LiquidGlassPanel(modifier = Modifier.fillMaxWidth(), tier = GlassTier.SURFACE) {
+                        Text("Connect to the internet to view this artist's recommended top songs.", color = AureliaPalette.inkPrimary, fontSize = 13.sp)
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    RelatedAlbumsRow(artistName, viewModel)
+                }
                 if (relatedArtists.isNotEmpty()) {
                     item {
                         Spacer(Modifier.height(20.dp))
@@ -1051,15 +1069,6 @@ fun ArtistDetailScreen(
                             }
                         }
                     }
-                }
-                item {
-                    val online by viewModel.isOnline.collectAsState()
-                    Spacer(Modifier.height(18.dp))
-                    if (!online) LiquidGlassPanel(modifier = Modifier.fillMaxWidth(), tier = GlassTier.SURFACE) {
-                        Text("Connect to the internet to view this artist's recommended top songs.", color = AureliaPalette.inkPrimary, fontSize = 13.sp)
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    RelatedAlbumsRow(artistName, viewModel)
                 }
                 item { Spacer(Modifier.height(36.dp)) }
             }

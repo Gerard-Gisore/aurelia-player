@@ -169,7 +169,7 @@ fun HomeExtras(viewModel: PlayerViewModel) {
                 Heading(title)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     list.forEach { t ->
-                        Column(Modifier.width(100.dp).clickable { viewModel.playTrack(t, list) }) {
+                        Column(Modifier.width(100.dp).clickable { menuTrack = t }) {
                             TrackArt(t, size = 100, corner = 16)
                             Text(t.title, color = AureliaPalette.inkPrimary, fontSize = 12.sp, maxLines = 1)
                             Text(t.artist, color = AureliaPalette.inkSecondary, fontSize = 11.sp, maxLines = 1)

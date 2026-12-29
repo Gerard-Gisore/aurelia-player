@@ -209,7 +209,7 @@ fun AiDjScreen(viewModel: PlayerViewModel, onOpenPlayer: () -> Unit) {
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .clip(RoundedCornerShape(12.dp))
-                                            .clickable { viewModel.playTrack(rt, recTracks); onOpenPlayer() }
+                                            .clickable { menuTrack = rt }
                                             .padding(vertical = 4.dp, horizontal = 2.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(10.dp)

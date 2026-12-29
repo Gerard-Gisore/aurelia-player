@@ -311,7 +311,7 @@ fun HomeScreen(
                 Spacer(Modifier.height(10.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(recentlyPlayed, key = { "hp_rp_${it.id}" }) { t ->
-                        HomeTrackCard(t) { viewModel.playTrack(t, recentlyPlayed); onOpenPlayer() }
+                        HomeTrackCard(t) { menuTrack = t }
                     }
                 }
             }
@@ -324,7 +324,7 @@ fun HomeScreen(
                 Spacer(Modifier.height(10.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(recentlyAdded, key = { "hp_ra_${it.id}" }) { t ->
-                        HomeTrackCard(t) { viewModel.playTrack(t, recentlyAdded); onOpenPlayer() }
+                        HomeTrackCard(t) { menuTrack = t }
                     }
                 }
             }

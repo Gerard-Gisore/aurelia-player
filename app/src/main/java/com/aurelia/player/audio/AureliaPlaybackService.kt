@@ -96,7 +96,37 @@ class AureliaPlaybackService : MediaSessionService() {
             .setWakeMode(androidx.media3.common.C.WAKE_MODE_NETWORK)
             .build()
 
+        // Records why playback stopped or the app crashed, and shows it when the screen comes back.
+        val diag = getSharedPreferences("aurelia_diag", MODE_PRIVATE)
+        fun note(text: String) { diag.edit().putString("last", text).commit() }
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            note("Crash: " + e.javaClass.simpleName + " " + e.message.orEmpty().take(150))
+            previous?.uncaughtException(t, e)
+        }
+        fun report() = diag.getString("last", null)?.let {
+            android.widget.Toast.makeText(this, it, android.widget.Toast.LENGTH_LONG).show()
+            diag.edit().remove("last").apply()
+        }
+        report()
+        screenOnReport = object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: android.content.Context, i: Intent) { report() }
+        }
+        androidx.core.content.ContextCompat.registerReceiver(this, screenOnReport,
+            android.content.IntentFilter(Intent.ACTION_SCREEN_ON),
+            androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
         player.addListener(object : Player.Listener {
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (!playWhenReady) note("Paused: " + when (reason) {
+                    Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS -> "another app took audio focus"
+                    Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY -> "audio output disconnected"
+                    Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST -> "a pause command"
+                    else -> "reason $reason"
+                })
+            }
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                note("Player error: " + error.errorCodeName)
+            }
             override fun onAudioSessionIdChanged(audioSessionId: Int) {
                 dspController.attachToSession(audioSessionId)
                 visualizerEngine.attach(audioSessionId)
@@ -357,7 +387,10 @@ class AureliaPlaybackService : MediaSessionService() {
         return mediaSession
     }
 
+    private var screenOnReport: android.content.BroadcastReceiver? = null
+
     override fun onDestroy() {
+        screenOnReport?.let { runCatching { unregisterReceiver(it) } }
         runCatching { unregisterReceiver(screenOff) }
         PlaybackMemory.savePosition(this, player)
         scope.cancel()

@@ -130,15 +130,15 @@ class AureliaWidgetProvider : AppWidgetProvider() {
         private fun glass(base: Int): Bitmap {
             val out = Bitmap.createBitmap(360, 360, Bitmap.Config.ARGB_8888)
             val canvas = android.graphics.Canvas(out)
-            fun dim(f: Float) = android.graphics.Color.argb(165, (android.graphics.Color.red(base) * f).toInt(),
+            fun dim(f: Float) = android.graphics.Color.argb(248, (android.graphics.Color.red(base) * f).toInt(),
                 (android.graphics.Color.green(base) * f).toInt(), (android.graphics.Color.blue(base) * f).toInt())
             val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
             val clamp = android.graphics.Shader.TileMode.CLAMP
             fun line(colors: IntArray) = android.graphics.LinearGradient(0f, 0f, 360f, 360f, colors, null, clamp)
-            paint.shader = line(intArrayOf(0xD03E86D8.toInt(), dim(0.55f), 0xE80B1F55.toInt()))
+            paint.shader = line(intArrayOf(dim(0.62f), dim(0.38f), dim(0.22f)))
             canvas.drawRoundRect(4f, 4f, 356f, 356f, 52f, 52f, paint)
             // Caustic light pooling at the bottom, then the wet streak along the top.
-            paint.shader = android.graphics.RadialGradient(180f, 380f, 220f, 0x9959D6FF.toInt(), 0, clamp)
+            paint.shader = android.graphics.RadialGradient(180f, 380f, 220f, 0x22FFFFFF, 0, clamp)
             canvas.drawRoundRect(4f, 4f, 356f, 356f, 52f, 52f, paint)
             paint.shader = android.graphics.LinearGradient(30f, 0f, 230f, 0f, intArrayOf(0, 0xB0FFFFFF.toInt(), 0), null, clamp)
             canvas.drawRoundRect(30f, 12f, 230f, 20f, 4f, 4f, paint)
@@ -216,7 +216,7 @@ class AureliaWidgetProvider : AppWidgetProvider() {
                 views.setTextColor(it, shade(0.35f, 1f))
             }
             if (android.os.Build.VERSION.SDK_INT >= 31) {
-                val glass = android.content.res.ColorStateList.valueOf(shade(0.8f, 0.34f, 120))
+                val glass = android.content.res.ColorStateList.valueOf(shade(0.8f, 0.34f, 0))
                 listOf(R.id.widget_header, R.id.widget_lyric, R.id.widget_controls, R.id.widget_tabs, R.id.widget_list)
                     .forEach { views.setColorStateList(it, "setBackgroundTintList", glass) }
             }

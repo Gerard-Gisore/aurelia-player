@@ -101,11 +101,17 @@ class AureliaPlaybackService : MediaSessionService() {
         fun note(text: String) { diag.edit().putString("last", text).commit() }
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
-            note("Crash: " + e.javaClass.simpleName + " " + e.message.orEmpty().take(150))
+            var root: Throwable = e
+            while (root.cause != null && root.cause !== root) root = root.cause!!
+            val at = root.stackTrace.firstOrNull { it.className.startsWith("com.aurelia") }
+            note("Crash: " + root.javaClass.simpleName + " " + root.message.orEmpty().take(150) + " at " + at +
+                "\n\n" + android.util.Log.getStackTraceString(e).take(4000))
             previous?.uncaughtException(t, e)
         }
         fun report() = diag.getString("last", null)?.let {
-            android.widget.Toast.makeText(this, it, android.widget.Toast.LENGTH_LONG).show()
+            getSystemService(android.content.ClipboardManager::class.java)
+                .setPrimaryClip(android.content.ClipData.newPlainText("Aurelia report", it))
+            android.widget.Toast.makeText(this, "Report copied, paste it in chat. " + it.take(90), android.widget.Toast.LENGTH_LONG).show()
             diag.edit().remove("last").apply()
         }
         report()

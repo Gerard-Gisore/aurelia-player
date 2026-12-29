@@ -62,5 +62,7 @@
         </receiver>
             <service android:name=".widget.AureliaWidgetQueueService" android:permission="android.permission.BIND_REMOTEVIEWS" android:exported="false" />
         <receiver android:name=".media.AureliaNotifier" android:exported="false" />
+        <activity android:name=".ui.AureliaLockActivity" android:exported="false" android:excludeFromRecents="true"
+            android:launchMode="singleTask" android:taskAffinity="" />
     </application>
 </manifest>

@@ -152,6 +152,21 @@ class AureliaWidgetProvider : AppWidgetProvider() {
             return out
         }
 
+        /** Blurred artwork filling the card, darkened so white text stays readable. */
+        private fun backdrop(art: Bitmap): Bitmap {
+            val out = Bitmap.createBitmap(360, 360, Bitmap.Config.ARGB_8888)
+            val canvas = android.graphics.Canvas(out)
+            val small = Bitmap.createScaledBitmap(Bitmap.createScaledBitmap(art, 48, 48, true), 12, 12, true)
+            val soft = Bitmap.createScaledBitmap(Bitmap.createScaledBitmap(small, 48, 48, true), 360, 360, true)
+            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
+            paint.shader = android.graphics.BitmapShader(soft, android.graphics.Shader.TileMode.CLAMP, android.graphics.Shader.TileMode.CLAMP)
+            canvas.drawRoundRect(0f, 0f, 360f, 360f, 40f, 40f, paint)
+            paint.shader = null
+            paint.color = 0x8C000000.toInt()
+            canvas.drawRoundRect(0f, 0f, 360f, 360f, 40f, 40f, paint)
+            return out
+        }
+
         fun updateAll(context: Context) {
             val mgr = AppWidgetManager.getInstance(context)
             val ids = mgr.getAppWidgetIds(ComponentName(context, AureliaWidgetProvider::class.java))
@@ -271,7 +286,10 @@ class AureliaWidgetProvider : AppWidgetProvider() {
             views.setOnClickPendingIntent(R.id.widget_tab_fav, pendingBroadcast(context, TAB_FAV, 8))
             views.setOnClickPendingIntent(R.id.widget_tab_recent, pendingBroadcast(context, TAB_RECENT, 9))
 
-            views.setImageViewBitmap(R.id.widget_bg, glass(artColor(context)))
+            val cover = loadArt(context, WidgetState.trackUri) ?: WidgetState.trackUri?.let { BitmapFactory.decodeFile(ArtStore.trackArt(context, it).path) }
+            views.setImageViewBitmap(R.id.widget_bg, cover?.let { backdrop(it) } ?: glass(artColor(context)))
+            listOf(R.id.widget_title, R.id.widget_artist, R.id.widget_lyric, R.id.widget_tab_queue, R.id.widget_tab_fav, R.id.widget_tab_recent)
+                .forEach { views.setTextColor(it, android.graphics.Color.WHITE) }
             @Suppress("DEPRECATION")
             views.setRemoteAdapter(R.id.widget_list, Intent(context, AureliaWidgetListService::class.java))
             views.setPendingIntentTemplate(R.id.widget_list, PendingIntent.getBroadcast(context, 13,

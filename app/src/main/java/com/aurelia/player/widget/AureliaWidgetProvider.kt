@@ -216,7 +216,7 @@ class AureliaWidgetProvider : AppWidgetProvider() {
                 views.setTextColor(it, shade(0.35f, 1f))
             }
             if (android.os.Build.VERSION.SDK_INT >= 31) {
-                val glass = android.content.res.ColorStateList.valueOf(shade(0.8f, 0.34f, 235))
+                val glass = android.content.res.ColorStateList.valueOf(shade(0.8f, 0.34f, 120))
                 listOf(R.id.widget_header, R.id.widget_lyric, R.id.widget_controls, R.id.widget_tabs, R.id.widget_list)
                     .forEach { views.setColorStateList(it, "setBackgroundTintList", glass) }
             }

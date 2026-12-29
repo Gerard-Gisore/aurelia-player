@@ -485,7 +485,7 @@ fun HomeScreen(
                             items(trendingSongs.take(15), key = { "trnd_${it.id}" }) { ot ->
                                 val local = viewModel.findLocalMatch(ot.artist, ot.title)
                                 OnlineTrackCard(item = ot, inLibrary = local != null) {
-                                    if (local != null) { viewModel.playTrack(local, listOf(local)); onOpenPlayer() }
+                                    if (local != null) { menuTrack = local }
                                     else InternetMusicService.openInYtDlp(context, ot.artist, ot.title)
                                 }
                             }

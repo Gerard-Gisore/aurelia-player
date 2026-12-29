@@ -64,6 +64,18 @@ fun EqualizerScreen(viewModel: PlayerViewModel) {
     var assigning by remember { mutableStateOf<EqPresetDef?>(null) }
     assigning?.let { EqAssignDialog(viewModel, it) { assigning = null } }
 
+    val audio = androidx.compose.ui.platform.LocalContext.current.getSystemService(android.media.AudioManager::class.java)
+    val devicePresets = remember {
+        runCatching {
+            val probe = android.media.audiofx.Equalizer(0, audio.generateAudioSessionId())
+            val list = (0 until probe.numberOfPresets).map { p ->
+                probe.usePreset(p.toShort())
+                probe.getPresetName(p.toShort()) to (0 until probe.numberOfBands).map { probe.getBandLevel(it.toShort()).toInt() }
+            }
+            probe.release()
+            list
+        }.getOrDefault(emptyList())
+    }
     val allPresets = remember(AureliaUiPrefs.customEqPresets) {
         BUILT_IN_EQ_PRESETS + AureliaUiPrefs.customEqPresets
     }
@@ -187,6 +199,14 @@ fun EqualizerScreen(viewModel: PlayerViewModel) {
             )
             Spacer(Modifier.height(8.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(devicePresets.size) { n ->
+                    val (name, bands) = devicePresets[n]
+                    val label = "Phone: $name"
+                    LiquidGlassCapsule(selected = eq.presetName == label,
+                        onClick = { viewModel.updateEq(eq.copy(bandsMb = bands, presetName = label, enabled = true)) }) {
+                        Text(label, color = accent, fontSize = 12.sp)
+                    }
+                }
                 item {
                     LiquidGlassCapsule(selected = false, onClick = { showSavePreset = true }) {
                         Icon(Icons.Rounded.BookmarkAdd, null, tint = accent, modifier = Modifier.size(15.dp))

@@ -96,6 +96,28 @@ fun TrackMenu(viewModel: PlayerViewModel) {
     val accent = LocalAdaptiveAccent.current
 
     // Dedicated full-screen views driven by global state
+    // Page history: closing a detail page returns to the one before it, not straight to the tab.
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        val history = mutableListOf<List<Any?>>()
+        var last = listOf<Any?>(null, null, null, null)
+        androidx.compose.runtime.snapshotFlow { listOf<Any?>(openedPlaylistMeta, openedList, openedAlbum, openedArtist) }.collect { now ->
+            if (now == last) return@collect
+            val closing = now.indices.all { now[it] == null || now[it] == last[it] }
+            if (closing && history.isNotEmpty()) {
+                last = history.removeAt(history.lastIndex)
+                @Suppress("UNCHECKED_CAST")
+                run {
+                    openedPlaylistMeta = last[0] as OpenedPlaylistData?
+                    openedList = last[1] as Pair<String, List<Track>>?
+                    openedAlbum = last[2] as String?
+                    openedArtist = last[3] as String?
+                }
+            } else {
+                if (!closing && last.any { it != null }) history.add(last)
+                last = now
+            }
+        }
+    }
     openedPlaylistMeta?.let { meta ->
         SongListScreen(
             viewModel = viewModel,
@@ -217,7 +239,7 @@ fun TrackMenu(viewModel: PlayerViewModel) {
             LiquidGlassDivider()
             Spacer(Modifier.height(6.dp))
 
-            SheetActionRow(Icons.Rounded.PlayArrow, "Play now") { done { viewModel.playTrack(track) } }
+            SheetActionRow(Icons.Rounded.PlayArrow, "Play now") { done { val q = viewModel.queue.value; if (q.any { it.id == track.id }) viewModel.playTrack(track, q) else viewModel.playTrack(track) } }
             SheetActionRow(Icons.Rounded.PlaylistPlay, "Play next") { done { viewModel.enqueue(track, true) } }
             SheetActionRow(Icons.Rounded.QueueMusic, "Add to queue") { done { viewModel.enqueue(track, false) } }
             SheetActionRow(

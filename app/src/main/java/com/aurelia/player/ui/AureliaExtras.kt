@@ -139,7 +139,7 @@ fun MixSheet(mix: OnlineMix, viewModel: PlayerViewModel, onClose: () -> Unit) {
         missing.forEach { item ->
             val local = viewModel.findLocalMatch(item.artist, item.title)
             OnlineTrackGlassRow(item = item, inLibrary = local != null, onClick = {
-                if (local != null) viewModel.playTrack(local, listOf(local))
+                if (local != null) menuTrack = local
                 else InternetMusicService.openInYtDlp(context, item.artist, item.title)
             })
         }

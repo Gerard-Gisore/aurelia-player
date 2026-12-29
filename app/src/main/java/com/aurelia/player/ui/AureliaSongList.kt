@@ -550,7 +550,7 @@ fun OnlinePlaylistScreen(
                             item = ot,
                             inLibrary = local != null,
                             onClick = {
-                                if (local != null) viewModel.playTrack(local, listOf(local))
+                                if (local != null) menuTrack = local
                                 else InternetMusicService.openInYtDlp(context, ot.artist, ot.title)
                             }
                         )
@@ -998,7 +998,7 @@ fun ArtistDetailScreen(
                                 item = ot,
                                 inLibrary = local != null,
                                 onClick = {
-                                    if (local != null) viewModel.playTrack(local, listOf(local))
+                                    if (local != null) menuTrack = local
                                     else InternetMusicService.openInYtDlp(context, ot.artist, ot.title)
                                 }
                             )

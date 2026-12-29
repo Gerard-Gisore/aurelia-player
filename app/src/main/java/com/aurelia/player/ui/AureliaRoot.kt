@@ -227,7 +227,7 @@ fun AureliaRoot(viewModel: PlayerViewModel) {
     val backdropLayer = rememberGraphicsLayer()
     CompositionLocalProvider(
         LocalGlassProfile provides profile,
-        LocalAdaptiveAccent provides readableAccent(accent),
+        LocalAdaptiveAccent provides readableAccent(if (userAccent != 0L) androidx.compose.ui.graphics.Color(userAccent) else accent),
         LocalReducedMotion provides reducedMotion,
         LocalGlassRefraction provides AureliaUiPrefs.glassRefraction,
         LocalBackdropLayer provides backdropLayer
@@ -1026,6 +1026,8 @@ private fun SettingsScreen(viewModel: PlayerViewModel) {
                 ThemeToggle()
             }
         }
+
+        item { AccentPicker() }
 
         // Liquid Glass Profile
         item {

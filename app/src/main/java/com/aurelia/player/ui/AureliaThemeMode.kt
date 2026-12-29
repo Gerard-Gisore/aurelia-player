@@ -1,5 +1,6 @@
 package com.aurelia.player.ui
 
+import androidx.compose.foundation.background
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
@@ -20,7 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aurelia.player.ui.glass.LiquidGlassCapsule
 
-var lightMode by mutableStateOf(false)
+var lightMode by mutableStateOf(true)
 
 /** Semantic ink color kept for backwards compatibility with existing screens. */
 val Ink: Color get() = if (lightMode) Color(0xFF0E1B2E) else Color(0xFFF6F9FF)
@@ -72,6 +73,26 @@ object AureliaPalette {
     val favorite: Color = Color(0xFFFF5C8A)
     val positive: Color = Color(0xFF34D399)
     val warning: Color = Color(0xFFFBBF24)
+}
+
+/** 0 means "follow the album artwork". */
+var userAccent by mutableStateOf(0L)
+private val accentChoices = listOf(0L, 0xFF8B5CF6, 0xFF2F7BFF, 0xFF00A88F, 0xFF22A447, 0xFFE8A100, 0xFFF4623A, 0xFFE5397F)
+
+@Composable
+fun AccentPicker() {
+    val prefs = LocalContext.current.getSharedPreferences("aurelia_theme", Context.MODE_PRIVATE)
+    androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+        items(accentChoices.size) { i ->
+            val c = accentChoices[i]
+            LiquidGlassCapsule(selected = userAccent == c, onClick = { userAccent = c; prefs.edit().putLong("accent", c).apply() },
+                contentPadding = PaddingValues(8.dp)) {
+                if (c == 0L) androidx.compose.material3.Text("Auto", color = Ink)
+                else androidx.compose.foundation.layout.Box(Modifier.size(22.dp)
+                    .background(Color(c), androidx.compose.foundation.shape.CircleShape))
+            }
+        }
+    }
 }
 
 @Composable

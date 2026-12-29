@@ -254,7 +254,7 @@ private fun LockPlayer(viewModel: PlayerViewModel, onClose: () -> Unit) {
     androidx.activity.compose.BackHandler(page.isNotEmpty()) { page = "" }
     androidx.compose.material3.MaterialTheme(colorScheme = androidx.compose.material3.darkColorScheme(), typography = aureliaTypography()) {
         androidx.compose.runtime.CompositionLocalProvider(LocalGlassProfile provides profile,
-            LocalAdaptiveAccent provides readableAccent(accent), LocalBackdropLayer provides layer) {
+            LocalAdaptiveAccent provides readableAccent(if (userAccent != 0L) androidx.compose.ui.graphics.Color(userAccent) else accent), LocalBackdropLayer provides layer) {
             Box(Modifier.fillMaxSize().background(AureliaPalette.backgroundBase)) {
                 track?.let { AureliaNowPlaying(it, viewModel, onClose, { page = "queue" }, { page = "eq" }) }
                 when (page) {

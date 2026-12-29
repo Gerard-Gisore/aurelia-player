@@ -314,8 +314,8 @@ fun AureliaNowPlaying(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                LiquidGlassButton(onClick = { menuTrack = track }, size = 40.dp) {
-                    Icon(Icons.Rounded.MoreVert, "Song info", tint = AureliaPalette.inkPrimary, modifier = Modifier.size(19.dp))
+                LiquidGlassButton(onClick = { openedSongInfo = track }, size = 40.dp) {
+                    Icon(Icons.Rounded.Info, "Song info", tint = AureliaPalette.inkPrimary, modifier = Modifier.size(19.dp))
                 }
             }
 
@@ -576,7 +576,7 @@ fun AureliaNowPlaying(
                     Box(Modifier.padding(horizontal = 14.dp, vertical = 3.dp)) {
                         OnlineTrackGlassRow(item = item, inLibrary = viewModel.findLocalMatch(item.artist, item.title) != null, onClick = {
                             val local = viewModel.findLocalMatch(item.artist, item.title)
-                            if (local != null) viewModel.playTrack(local, listOf(local))
+                            if (local != null) menuTrack = local
                             else com.aurelia.player.media.InternetMusicService.openInYtDlp(context, item.artist, item.title)
                         })
                     }

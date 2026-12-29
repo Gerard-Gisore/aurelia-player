@@ -68,7 +68,8 @@ class MainActivity : ComponentActivity() {
 
         permissionsLauncher.launch(perms)
 
-        com.aurelia.player.ui.lightMode = getSharedPreferences("aurelia_theme", MODE_PRIVATE).getBoolean("light", false)
+        com.aurelia.player.ui.userAccent = getSharedPreferences("aurelia_theme", MODE_PRIVATE).getLong("accent", 0L)
+        com.aurelia.player.ui.lightMode = getSharedPreferences("aurelia_theme", MODE_PRIVATE).getBoolean("light", true)
         setContent {
             val light = com.aurelia.player.ui.lightMode
             val panel = androidx.compose.ui.graphics.Color(if (light) 0xFFEAF1FB else 0xFF14233F)

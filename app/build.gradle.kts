@@ -14,8 +14,8 @@ android {
         applicationId = "com.aurelia.player"
         minSdk = 26
         targetSdk = 35
-        versionCode = 46
-        versionName = "3.34.0"
+        versionCode = 47
+        versionName = "3.34.1"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }

@@ -152,6 +152,42 @@ object ArtStore {
         return fresh
     }
 
+    /** Coarse genre family, so "R&B/Soul" matches "R&B" but never Hip-Hop or Afrobeats. */
+    fun family(g: String): String {
+        val s = g.lowercase()
+        return listOf("r&b" to listOf("r&b", "rnb", "soul"), "hiphop" to listOf("hip", "rap"),
+            "afro" to listOf("afro", "amapiano"), "gospel" to listOf("gospel", "christian"))
+            .firstOrNull { (_, keys) -> keys.any { it in s } }?.first ?: s.trim()
+    }
+
+    private fun itunes(term: String) = getJson("https://itunes.apple.com/search?entity=song&limit=8&term=" +
+        java.net.URLEncoder.encode(term, "UTF-8")).getJSONArray("results")
+        .let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
+
+    /** Songs by this artist and similar artists, kept only when the genre family matches. */
+    fun sameGenre(c: Context, artist: String, title: String, genre: String, online: Boolean): List<OnlineTrackItem> {
+        val k = "genre_" + key(primary(artist)) + "_" + key(title)
+        val saved = MixCodec.decode(prefs(c).getString(k, "[]").orEmpty()).firstOrNull()?.tracks.orEmpty()
+        if (!online || saved.isNotEmpty()) return saved
+        val wanted = family(genre.ifBlank {
+            runCatching { itunes(primary(artist) + " " + title).first().getString("primaryGenreName") }.getOrDefault("")
+        })
+        if (wanted.isBlank()) return emptyList()
+        val artists = listOf(primary(artist)) + relatedArtists(c, artist, true).take(7)
+        val found = artists.flatMap { name ->
+            runCatching {
+                itunes(name).filter {
+                    family(it.optString("primaryGenreName")) == wanted && it.optString("artistName").contains(name, true)
+                }.take(4).map {
+                    OnlineTrackItem("it_" + it.getLong("trackId"), it.getString("trackName"), it.getString("artistName"),
+                        it.optString("collectionName"), it.optString("artworkUrl100"))
+                }
+            }.getOrDefault(emptyList())
+        }.distinctBy { it.title.lowercase() }.shuffled()
+        if (found.isNotEmpty()) prefs(c).edit().putString(k, MixCodec.encode(listOf(OnlineMix("genre", found)))).apply()
+        return found
+    }
+
     fun albumTracks(album: RelatedAlbum): List<OnlineTrackItem> = runCatching {
         val d = getJson("https://api.deezer.com/album/${album.id}/tracks?limit=50").getJSONArray("data")
         (0 until d.length()).map { i ->

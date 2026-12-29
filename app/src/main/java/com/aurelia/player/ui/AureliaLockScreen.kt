@@ -1,5 +1,8 @@
 package com.aurelia.player.ui
 
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.border
 import com.aurelia.player.aureliaTypography
 import com.aurelia.player.ui.glass.LocalBackdropLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
@@ -123,7 +126,19 @@ private fun LockScreen(player: MediaController?, onClose: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             val meta = now.item?.mediaMetadata
-            if (uri != null && !isShortScreen()) Box(Modifier.size(220.dp)) {
+            if (uri != null && !isShortScreen()) Box(Modifier.size(232.dp)
+                // Swipe the cover: left for next, right for previous.
+                .pointerInput(player) {
+                    var dx = 0f
+                    detectHorizontalDragGestures(
+                        onDragStart = { dx = 0f },
+                        onDragEnd = { if (dx < -120f) player?.seekToNext() else if (dx > 120f) player?.seekToPrevious() }
+                    ) { _, amount -> dx += amount }
+                }
+                .clip(androidx.compose.foundation.shape.RoundedCornerShape(28.dp))
+                .border(1.5.dp, androidx.compose.ui.graphics.Brush.linearGradient(listOf(
+                    Color.White.copy(alpha = 0.8f), Color(0x33FFFFFF), Color(0xCC8B5CF6))),
+                    androidx.compose.foundation.shape.RoundedCornerShape(28.dp))) {
                 SavedCover(uri)
                 AsyncImage(model = EmbeddedArtRequest(uri), contentDescription = "Cover",
                     contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())

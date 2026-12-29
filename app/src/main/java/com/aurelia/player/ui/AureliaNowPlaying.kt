@@ -249,8 +249,11 @@ fun AureliaNowPlaying(
         val library by viewModel.allTracks.collectAsState()
         LaunchedEffect(track.id, online) { related = viewModel.fetchSimilarSongs(track.artist, track.title) }
         val similar = remember(track.id, library) {
-            library.filter { it.id != track.id && (it.artist == track.artist || (track.genre.isNotBlank() && it.genre == track.genre)) }
-                .shuffled().take(20)
+            val generic = com.aurelia.player.media.MetadataEnricher.isGenericGenre(track.genre)
+            library.filter {
+                it.id != track.id && if (generic) it.artist == track.artist
+                else com.aurelia.player.media.ArtStore.family(it.genre) == com.aurelia.player.media.ArtStore.family(track.genre)
+            }.shuffled().sortedByDescending { it.artist == track.artist }.take(20)
         }
         if (storyOpen) StorySheet(viewModel, track) { storyOpen = false }
         androidx.compose.runtime.CompositionLocalProvider(LocalBackdropLayer provides playerBackdrop) {

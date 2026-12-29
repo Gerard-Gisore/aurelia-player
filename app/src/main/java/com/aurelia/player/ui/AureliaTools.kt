@@ -126,6 +126,7 @@ fun TagEditorSheet(viewModel: PlayerViewModel, track: Track, onClose: () -> Unit
                 try {
                     resolver.openInputStream(uri)!!.use { input -> original.outputStream().use { input.copyTo(it) } }
                     original.copyTo(edited, overwrite = true)
+                    org.jaudiotagger.tag.TagOptionSingleton.getInstance().isAndroid = true
                     val audio = AudioFileIO.read(edited)
                     val tag = audio.tagOrCreateAndSetDefault
                     listOf(FieldKey.TITLE to title, FieldKey.ARTIST to artist, FieldKey.ALBUM to album,
@@ -133,6 +134,7 @@ fun TagEditorSheet(viewModel: PlayerViewModel, track: Track, onClose: () -> Unit
                         if (value.isBlank()) tag.deleteField(key) else tag.setField(key, value.trim())
                     }
                     audio.commit()
+                    check(AudioFileIO.read(edited).tag?.getFirst(FieldKey.TITLE).orEmpty() == title.trim()) { "new tags did not stick" }
                     try {
                         copyBack(edited)
                     } catch (e: Exception) {

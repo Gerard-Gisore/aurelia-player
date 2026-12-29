@@ -1,5 +1,6 @@
 package com.aurelia.player.ui.glass
 
+import androidx.compose.foundation.border
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
@@ -108,7 +109,12 @@ fun LiquidGlassPanel(
     }
     // Long lists use the faint tier without bevels so scrolling stays smooth.
     val strength = if (tier == GlassTier.SUBTLE) 0f else 0.55f + 0.45f * refraction
-    Box(modifier = modifier.clip(shape)) {
+    // Metallic bevel: bright top-left edge, album-tinted lower-right. Long lists (SUBTLE) stay flat.
+    val rim = androidx.compose.ui.graphics.Brush.linearGradient(listOf(
+        Color.White.copy(alpha = 0.75f), Color.White.copy(alpha = 0.10f),
+        accent.copy(alpha = 0.25f), accent.copy(alpha = 0.85f), Color.White.copy(alpha = 0.40f)))
+    val edged = if (tier == GlassTier.SUBTLE) Modifier else Modifier.border(BorderStroke(1.4.dp, rim), shape)
+    Box(modifier = modifier.clip(shape).then(edged)) {
         if (backdrop != null) RefractedBackdrop(backdrop, cornerRadius)
         Box(Modifier.matchParentSize().liquid3d(cornerRadius, accent, isLight, strength, dense))
         Column(Modifier.padding(contentPadding), content = content)

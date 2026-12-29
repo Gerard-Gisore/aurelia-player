@@ -918,7 +918,10 @@ class PlayerViewModel @Inject constructor(
     /** Same artist and same genre from the library, then the artist's radio from the internet. */
     suspend fun fetchSimilarSongs(artist: String, title: String): List<OnlineTrackItem> =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            com.aurelia.player.media.ArtStore.radio(getApplication(), artist, _isOnline.value)
+            com.aurelia.player.media.ArtStore.sameGenre(getApplication(), artist, title,
+                _rawTracks.value.firstOrNull { it.title == title && it.artist == artist }?.genre
+                    ?.takeUnless { com.aurelia.player.media.MetadataEnricher.isGenericGenre(it) }.orEmpty(),
+                _isOnline.value)
                 .filter { !it.title.equals(title, true) && findLocalMatch(it.artist, it.title) == null }
         }
 

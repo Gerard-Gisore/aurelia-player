@@ -84,7 +84,7 @@ fun EqAssignDialog(viewModel: PlayerViewModel, preset: EqPresetDef, onClose: () 
             Text(if (on) "✓ $label (tap to remove)" else label)
         }
     }
-    AlertDialog(
+    GlassAlertDialog(
         onDismissRequest = onClose,
         title = { Text("Assign ${preset.name}") },
         text = {

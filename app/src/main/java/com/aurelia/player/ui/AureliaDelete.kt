@@ -24,7 +24,7 @@ fun rememberDeleteFromDevice(viewModel: PlayerViewModel): (Track) -> Unit {
         if (it.resultCode == Activity.RESULT_OK) viewModel.scanLibrary()
     }
     confirm?.let { track ->
-        AlertDialog(
+        GlassAlertDialog(
             onDismissRequest = { confirm = null },
             title = { Text("Delete from device?") },
             text = { Text("${track.title} will be removed permanently.") },

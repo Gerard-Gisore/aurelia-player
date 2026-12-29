@@ -294,6 +294,9 @@ fun SongListScreen(
                                 DropdownMenu(
                                     expanded = showMenu,
                                     onDismissRequest = { showMenu = false },
+                                    shape = androidx.compose.foundation.shape.RoundedCornerShape(22.dp),
+                                    border = androidx.compose.foundation.BorderStroke(1.4.dp, androidx.compose.ui.graphics.Brush.linearGradient(
+                                        listOf(Color.White.copy(alpha = 0.75f), Color(0x22FFFFFF), LocalAdaptiveAccent.current))),
                                     containerColor = if (lightMode) Color(0xF2DCEBFF) else Color(0xEE17367A),
                                     modifier = Modifier.liquid3d(22.dp, LocalAdaptiveAccent.current, lightMode, 0.8f, 0f)
                                 ) {

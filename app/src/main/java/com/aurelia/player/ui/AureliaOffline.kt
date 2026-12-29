@@ -6,6 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -13,16 +14,22 @@ import kotlinx.coroutines.withContext
 fun PlayerViewModel.saveForOffline() {
     viewModelScope.launch {
         kotlinx.coroutines.yield()
-        combine(isOnline, allTracks) { online, tracks -> online to tracks }.collectLatest { (online, tracks) ->
+        combine(isOnline, allTracks) { online, tracks -> online to tracks }
+            .distinctUntilChanged { a, b -> a.first == b.first && a.second.size == b.second.size }.collectLatest { (online, tracks) ->
             if (!online) return@collectLatest
-            delay(5_000)
+            delay(30_000) // let the app settle before any background work
             val app = getApplication<android.app.Application>()
             com.aurelia.player.media.Countries.load(app)
             tracks.map { it.artist }.distinct().filterNot { com.aurelia.player.media.Countries.known(it) }.forEach {
                 withContext(Dispatchers.IO) { com.aurelia.player.media.Countries.lookUp(app, it) }
                 delay(2_500)
             }
-            tracks.forEach { if (withContext(Dispatchers.IO) { saveCover(app, it.uri, it.artist, it.title) }) delay(3_000) }
+            val seen = app.getSharedPreferences("aurelia_covers_checked", 0)
+            tracks.filterNot { seen.contains(it.uri) }.forEach {
+                val asked = withContext(Dispatchers.IO) { saveCover(app, it.uri, it.artist, it.title) }
+                seen.edit().putBoolean(it.uri, true).apply()
+                delay(if (asked) 3_000 else 150)
+            }
             tracks.map { it.artist.substringBefore(",").trim() }.distinct().filter { it.isNotBlank() }.forEach { artist ->
                 withContext(Dispatchers.IO) { ArtStore.artistPhoto(getApplication(), artist) }
                 about("$artist musician")

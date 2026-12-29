@@ -246,7 +246,13 @@ fun AureliaRoot(viewModel: PlayerViewModel) {
                 }) {
                     AnimatedContent(
                         targetState = activeTab,
-                        transitionSpec = { fadeIn(tween(170)) togetherWith fadeOut(tween(120)) },
+                        transitionSpec = {
+                            val way = if (targetState.ordinal > initialState.ordinal) 1 else -1
+                            val glide = androidx.compose.animation.core.spring(
+                                dampingRatio = 0.9f, stiffness = 500f, visibilityThreshold = androidx.compose.ui.unit.IntOffset(1, 1))
+                            (androidx.compose.animation.slideInHorizontally(glide) { way * it / 6 } + fadeIn(tween(160))) togetherWith
+                                (androidx.compose.animation.slideOutHorizontally(glide) { -way * it / 8 } + fadeOut(tween(90)))
+                        },
                         label = "tabSwitch"
                     ) { tab ->
                         tabState.SaveableStateProvider(tab) {

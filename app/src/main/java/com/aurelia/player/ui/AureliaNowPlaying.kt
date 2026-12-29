@@ -623,9 +623,13 @@ private fun ArtworkStage(
 ) {
     val animatedOffset by animateFloatAsState(
         targetValue = artDragX,
-        animationSpec = spring(stiffness = 480f, dampingRatio = 0.8f),
+        animationSpec = spring(stiffness = 900f, dampingRatio = 0.85f),
         label = "artSlide"
     )
+    // The gesture code outlives recompositions, so it must read the latest drag position and callbacks.
+    val latestX = androidx.compose.runtime.rememberUpdatedState(artDragX)
+    val latestChange = androidx.compose.runtime.rememberUpdatedState(onDragChange)
+    val latestEnd = androidx.compose.runtime.rememberUpdatedState(onDragEnd)
     Box(
         modifier = Modifier
             .size(side.dp)
@@ -635,10 +639,10 @@ private fun ArtworkStage(
             }
             .pointerInput(track.id) {
                 detectHorizontalDragGestures(
-                    onDragEnd = onDragEnd,
-                    onDragCancel = onDragEnd
+                    onDragEnd = { latestEnd.value() },
+                    onDragCancel = { latestEnd.value() }
                 ) { _, amount ->
-                    onDragChange((artDragX + amount).coerceIn(-220f, 220f))
+                    latestChange.value((latestX.value + amount * 1.4f).coerceIn(-320f, 320f))
                 }
             }
             .pointerInput(track.id) {
@@ -649,7 +653,14 @@ private fun ArtworkStage(
             },
         contentAlignment = Alignment.Center
     ) {
-        TrackArt(track = track, size = side, corner = 36, elevation = 22)
+        // The new cover glides in as the old one fades away.
+        androidx.compose.animation.Crossfade(targetState = track, animationSpec = tween(320), label = "artChange") { shown ->
+            val enter = remember(shown.id) { androidx.compose.animation.core.Animatable(0.9f) }
+            androidx.compose.runtime.LaunchedEffect(shown.id) { enter.animateTo(1f, spring(dampingRatio = 0.7f, stiffness = 300f)) }
+            Box(Modifier.graphicsLayer { scaleX = enter.value; scaleY = enter.value }) {
+                TrackArt(track = shown, size = side, corner = 36, elevation = 22)
+            }
+        }
         // Glass rim and highlight over the cover.
         Box(Modifier.matchParentSize().liquid3d(36.dp, LocalAdaptiveAccent.current, false, 0.7f, 0f))
         AnimatedVisibility(

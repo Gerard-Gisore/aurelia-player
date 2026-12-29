@@ -1,5 +1,6 @@
 package com.aurelia.player.media
 
+import kotlinx.coroutines.async
 import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
@@ -348,12 +349,16 @@ class InternetMusicService @Inject constructor(
                 }
         }.getOrNull()
         if (isOnline()) {
-            for (group in missing().chunked(10)) {
-                val parts = request(group.joinToString("\n") { lines[it] })?.trimEnd()?.split("\n")
-                if (parts != null && parts.size == group.size) group.forEachIndexed { n, i -> out[i] = parts[n].trim() }
-                else group.forEach { i -> request(lines[i])?.let { out[i] = it.trim() } }
-                translatePrefs.edit().putString(key, JSONArray(out).toString()).apply()
-                kotlinx.coroutines.delay(150)
+            // Bigger batches, sent side by side, and saved for offline use as each one arrives.
+            kotlinx.coroutines.coroutineScope {
+                missing().chunked(25).map { group ->
+                    async {
+                        val parts = request(group.joinToString("\n") { lines[it] })?.trimEnd()?.split("\n")
+                        if (parts != null && parts.size == group.size) group.forEachIndexed { n, i -> out[i] = parts[n].trim() }
+                        else group.map { i -> async { request(lines[i])?.let { out[i] = it.trim() } } }.forEach { it.await() }
+                        synchronized(out) { translatePrefs.edit().putString(key, JSONArray(out).toString()).apply() }
+                    }
+                }.forEach { it.await() }
             }
         }
         if (out.any { it.isNotBlank() }) out else emptyList()

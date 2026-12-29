@@ -46,7 +46,6 @@ class AureliaPlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private lateinit var player: ExoPlayer
 
-    @OptIn(UnstableApi::class)
     /** With shuffle on, "Play next" songs are moved to the front of the shuffle order; the rest stays shuffled. */
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     private fun keepPlayNextFirst() {
@@ -83,6 +82,7 @@ class AureliaPlaybackService : MediaSessionService() {
         })
     }
 
+    @OptIn(UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
         val attrs = AudioAttributes.Builder()

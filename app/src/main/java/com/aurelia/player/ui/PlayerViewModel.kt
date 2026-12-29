@@ -161,7 +161,7 @@ class PlayerViewModel @Inject constructor(
                 lastPlayedAt = st?.lastPlayedAt ?: 0L
             )
         }
-    }.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     val playlists: StateFlow<List<PlaylistEntity>> =
         playlistDao.observeAll().stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
@@ -474,8 +474,15 @@ class PlayerViewModel @Inject constructor(
             absorbPending()
             com.aurelia.player.media.AureliaNotifier.schedule(getApplication())
             if (enrichJob?.isActive != true && AureliaUiPrefs.autoEnrichEnabled && _isOnline.value) enrichJob = viewModelScope.launch {
-                _rawTracks.value.filter { it.id !in _enrichedMeta.value }.forEach { t ->
-                    metadataEnricher.enrichTrack(t)?.let { _enrichedMeta.value = _enrichedMeta.value + (t.id to it) }
+                val todo = _rawTracks.value.filter { it.id !in _enrichedMeta.value }
+                val found = _enrichedMeta.value.toMutableMap()
+                var fresh = 0
+                todo.forEachIndexed { index, t ->
+                    metadataEnricher.enrichTrack(t)?.let { found[t.id] = it; fresh++ }
+                    if (fresh >= 20 || (fresh > 0 && index == todo.lastIndex)) {
+                        _enrichedMeta.value = _enrichedMeta.value + found
+                        fresh = 0
+                    }
                     delay(350)
                 }
             }

@@ -139,6 +139,7 @@ fun TrackMenu(viewModel: PlayerViewModel) {
         )
     }
 
+    val delete = rememberDeleteFromDevice(viewModel)
     val track = menuTrack ?: return
     val playlists by viewModel.playlists.collectAsState()
     var showCreatePlaylist by remember { mutableStateOf(false) }
@@ -222,6 +223,7 @@ fun TrackMenu(viewModel: PlayerViewModel) {
                 if (track.isFavorite) "Remove from favorites" else "Add to favorites",
                 tint = if (track.isFavorite) AureliaPalette.favorite else AureliaPalette.inkPrimary
             ) { done { viewModel.toggleFavorite(track) } }
+            SheetActionRow(Icons.Rounded.Close, "Delete from device") { delete(track) }
             SheetActionRow(Icons.Rounded.Info, "Song information & metadata") { done { openedSongInfo = track } }
             SheetActionRow(Icons.Rounded.Person, "Go to artist") { done { openedArtist = track.artist } }
             SheetActionRow(Icons.Rounded.Album, "Go to album") { done { openedAlbum = track.album } }

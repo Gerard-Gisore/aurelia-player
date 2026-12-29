@@ -1,5 +1,6 @@
 package com.aurelia.player.ui
 
+import androidx.compose.foundation.combinedClickable
 import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
@@ -70,17 +71,27 @@ private fun About(text: String) {
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun LocalRows(list: List<Track>, viewModel: PlayerViewModel) {
+    var expanded by remember { mutableStateOf(0L) }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("Play all next" to true, "Add all to queue" to false).forEach { (label, next) ->
+            LiquidGlassCapsule(selected = false, onClick = { viewModel.enqueueMultiple(list, next = next) }) {
+                Text(label, color = AureliaPalette.inkPrimary, fontSize = 13.sp)
+            }
+        }
+    }
     list.forEach { t ->
-        Row(Modifier.fillMaxWidth().clickable { viewModel.playTrack(t, list) }.padding(vertical = 5.dp),
-            verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().combinedClickable(onLongClick = { menuTrack = t }) { if (expanded != t.id) expanded = t.id else viewModel.playTrack(t, list) }
+            .padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
             TrackArt(t, size = 46, corner = 12)
             Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                 Text(t.title, color = AureliaPalette.inkPrimary, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(t.artist, color = artistInk(), fontSize = 12.sp, maxLines = 1)
             }
         }
+        if (expanded == t.id) RowActions(viewModel, t) { viewModel.playTrack(t, list) }
     }
 }
 
@@ -99,13 +110,10 @@ private fun Suggestions(items: List<OnlineTrackItem>, viewModel: PlayerViewModel
 
 /** Shown under any song list: the story of the album or artist, then songs in the same style. */
 @Composable
-fun SectionExtras(viewModel: PlayerViewModel, list: List<Track>) {
+fun SectionAbout(viewModel: PlayerViewModel, list: List<Track>) {
     if (list.isEmpty()) return
-    val online by viewModel.isOnline.collectAsState()
-    val lead = remember(list) { list.groupingBy { it.artist }.eachCount().maxByOrNull { it.value }!!.key }
     var about by remember(list) { mutableStateOf("") }
-    var recs by remember(list) { mutableStateOf(emptyList<OnlineTrackItem>()) }
-    LaunchedEffect(list, online) {
+    LaunchedEffect(list) {
         val first = list.first()
         about = when {
             list.all { it.album == first.album } -> viewModel.about("${first.album} | ${first.artist} album")
@@ -113,10 +121,21 @@ fun SectionExtras(viewModel: PlayerViewModel, list: List<Track>) {
             first.genre.isNotBlank() && list.all { it.genre == first.genre } -> viewModel.about("${first.genre} genre")
             else -> ""
         }
+    }
+    if (about.isNotBlank() && about != BioStore.NONE) About(about)
+}
+
+@Composable
+fun SectionExtras(viewModel: PlayerViewModel, list: List<Track>) {
+    if (list.isEmpty()) return
+    val online by viewModel.isOnline.collectAsState()
+    val lead = remember(list) { list.groupingBy { it.artist }.eachCount().maxByOrNull { it.value }!!.key }
+    var recs by remember(list) { mutableStateOf(emptyList<OnlineTrackItem>()) }
+    LaunchedEffect(list, online) {
+        val first = list.first()
         recs = viewModel.fetchSimilarSongs(lead, "")
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 12.dp)) {
-        if (about.isNotBlank() && about != BioStore.NONE) About(about)
         Suggestions(recs.take(15), viewModel)
     }
 }

@@ -61,6 +61,8 @@ fun EqualizerScreen(viewModel: PlayerViewModel) {
     val accent = LocalAdaptiveAccent.current
     val context = LocalContext.current
     var showSavePreset by remember { mutableStateOf(false) }
+    var assigning by remember { mutableStateOf<EqPresetDef?>(null) }
+    assigning?.let { EqAssignDialog(viewModel, it) { assigning = null } }
 
     val allPresets = remember(AureliaUiPrefs.customEqPresets) {
         BUILT_IN_EQ_PRESETS + AureliaUiPrefs.customEqPresets
@@ -195,7 +197,8 @@ fun EqualizerScreen(viewModel: PlayerViewModel) {
                     val active = eq.presetName.equals(preset.name, true)
                     LiquidGlassCapsule(
                         selected = active,
-                        onClick = { viewModel.applyEqPreset(preset) }
+                        onClick = { viewModel.applyEqPreset(preset) },
+                        modifier = Modifier.onHoldFirst { assigning = preset }
                     ) {
                         Text(
                             text = preset.name,

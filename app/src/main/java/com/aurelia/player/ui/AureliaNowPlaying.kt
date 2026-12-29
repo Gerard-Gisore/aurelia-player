@@ -1,5 +1,6 @@
 package com.aurelia.player.ui
 
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.foundation.combinedClickable
 import com.aurelia.player.ui.glass.liquid3d
 import com.aurelia.player.ui.glass.recordBackdrop
@@ -295,7 +296,7 @@ fun AureliaNowPlaying(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = if (showLyrics) "LYRICS" else "PLAYING FROM ALBUM",
+                        text = if (showLyrics) "LYRICS" else "Listen now",
                         color = AureliaPalette.inkTertiary,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
@@ -310,8 +311,8 @@ fun AureliaNowPlaying(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                LiquidGlassButton(onClick = { openedSongInfo = track }, size = 40.dp) {
-                    Icon(Icons.Rounded.Info, "Song info", tint = AureliaPalette.inkPrimary, modifier = Modifier.size(19.dp))
+                LiquidGlassButton(onClick = { menuTrack = track }, size = 40.dp) {
+                    Icon(Icons.Rounded.MoreVert, "Song info", tint = AureliaPalette.inkPrimary, modifier = Modifier.size(19.dp))
                 }
             }
 
@@ -691,23 +692,19 @@ private fun NowPlayingControlsBlock(
     onOpenAlbum: () -> Unit
 ) {
     val accent = LocalAdaptiveAccent.current
-    LiquidGlassPanel(
-        modifier = Modifier.fillMaxWidth(),
-        cornerRadius = 36.dp,
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 18.dp),
-        tier = GlassTier.FLOATING
-    ) {
+    // Figma "Player v2": controls sit on the backdrop, centred.
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         // Title + Favorite
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                     modifier = Modifier.clickable(onClick = onOpenStory),
                     text = track.title,
                     color = AureliaPalette.inkPrimary,
-                    fontSize = 20.sp,
+                    fontSize = 26.sp,
                     fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -722,14 +719,6 @@ private fun NowPlayingControlsBlock(
                         )
                     }
                 }
-            }
-            LiquidGlassButton(onClick = onFavorite, size = 42.dp) {
-                Icon(
-                    imageVector = if (track.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                    contentDescription = "Favorite",
-                    tint = if (track.isFavorite) AureliaPalette.favorite else AureliaPalette.inkPrimary,
-                    modifier = Modifier.size(21.dp)
-                )
             }
         }
 
@@ -785,6 +774,23 @@ private fun NowPlayingControlsBlock(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
+            LiquidGlassButton(onClick = onPrev, size = 66.dp, dome = true) {
+                Icon(Icons.Rounded.SkipPrevious, "Previous", tint = Color(0xFF12336F), modifier = Modifier.size(28.dp))
+            }
+            LiquidGlassButton(onClick = onTogglePlay, size = 86.dp, highlighted = true) {
+                Icon(
+                    if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    "Play or Pause",
+                    tint = Color.White,
+                    modifier = Modifier.size(34.dp)
+                )
+            }
+            LiquidGlassButton(onClick = onNext, size = 66.dp, dome = true) {
+                Icon(Icons.Rounded.SkipNext, "Next", tint = Color(0xFF12336F), modifier = Modifier.size(28.dp))
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
             LiquidGlassButton(onClick = onShuffle, size = 40.dp) {
                 Icon(
                     Icons.Rounded.Shuffle,
@@ -793,19 +799,13 @@ private fun NowPlayingControlsBlock(
                     modifier = Modifier.size(20.dp)
                 )
             }
-            LiquidGlassButton(onClick = onPrev, size = 56.dp, dome = true) {
-                Icon(Icons.Rounded.SkipPrevious, "Previous", tint = Color(0xFF12336F), modifier = Modifier.size(28.dp))
-            }
-            LiquidGlassButton(onClick = onTogglePlay, size = 68.dp, highlighted = true) {
+            LiquidGlassButton(onClick = onFavorite, size = 42.dp) {
                 Icon(
-                    if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    "Play or Pause",
-                    tint = Color.White,
-                    modifier = Modifier.size(34.dp)
+                    imageVector = if (track.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                    contentDescription = "Favorite",
+                    tint = if (track.isFavorite) AureliaPalette.favorite else AureliaPalette.inkPrimary,
+                    modifier = Modifier.size(21.dp)
                 )
-            }
-            LiquidGlassButton(onClick = onNext, size = 56.dp, dome = true) {
-                Icon(Icons.Rounded.SkipNext, "Next", tint = Color(0xFF12336F), modifier = Modifier.size(28.dp))
             }
             LiquidGlassButton(onClick = onRepeat, size = 40.dp) {
                 Icon(

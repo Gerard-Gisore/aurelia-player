@@ -46,6 +46,7 @@ class AureliaWidgetListService : RemoteViewsService() {
             val o = items.getOrNull(position) ?: return row
             row.setTextViewText(R.id.row_title, o.optString("title"))
             row.setTextViewText(R.id.row_artist, o.optString("artist"))
+            row.setTextColor(R.id.row_artist, widgetArtistInk)
             val bitmap = art(o.optString("uri"))
             if (bitmap != null) row.setImageViewBitmap(R.id.row_art, bitmap)
             else row.setImageViewResource(R.id.row_art, android.R.drawable.ic_media_play)

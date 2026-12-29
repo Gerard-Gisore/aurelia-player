@@ -1,5 +1,19 @@
 package com.aurelia.player.ui
 
+import com.aurelia.player.aureliaTypography
+import com.aurelia.player.ui.glass.LocalBackdropLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import com.aurelia.player.ui.glass.LiquidGlassCapsule
+import com.aurelia.player.ui.glass.LocalAdaptiveAccent
+import com.aurelia.player.ui.glass.LocalGlassProfile
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
@@ -55,7 +69,9 @@ class AureliaLockActivity : ComponentActivity() {
         val connecting = MediaController.Builder(this, token).buildAsync()
         future = connecting
         connecting.addListener({ player = runCatching { connecting.get() }.getOrNull() }, ContextCompat.getMainExecutor(this))
-        setContent { LockScreen(player) { finish() } }
+        val model = androidx.lifecycle.ViewModelProvider(this)[PlayerViewModel::class.java]
+        model.scanLibrary()
+        setContent { LockPlayer(model) { finish() } }
     }
 
     override fun onDestroy() {
@@ -207,6 +223,57 @@ fun PendingSongs(viewModel: PlayerViewModel, playlistName: String) {
             OnlineTrackGlassRow(item = item, inLibrary = false, onClick = {
                 com.aurelia.player.media.InternetMusicService.openInYtDlp(context, item.artist, item.title)
             })
+        }
+    }
+}
+
+@Composable
+private fun LockPlayer(viewModel: PlayerViewModel, onClose: () -> Unit) {
+    val track by viewModel.currentTrack.collectAsState()
+    val accent by viewModel.adaptiveAccent.collectAsState()
+    val profile by viewModel.glassProfile.collectAsState()
+    val playlists by viewModel.playlists.collectAsState()
+    val all by viewModel.allTracks.collectAsState()
+    var page by remember { mutableStateOf("") }
+    val layer = rememberGraphicsLayer()
+    androidx.activity.compose.BackHandler(page.isNotEmpty()) { page = "" }
+    androidx.compose.material3.MaterialTheme(colorScheme = androidx.compose.material3.darkColorScheme(), typography = aureliaTypography()) {
+        androidx.compose.runtime.CompositionLocalProvider(LocalGlassProfile provides profile,
+            LocalAdaptiveAccent provides readableAccent(accent), LocalBackdropLayer provides layer) {
+            Box(Modifier.fillMaxSize().background(AureliaPalette.backgroundBase)) {
+                track?.let { AureliaNowPlaying(it, viewModel, onClose, { page = "queue" }, { page = "eq" }) }
+                when (page) {
+                    "queue" -> AureliaQueue(viewModel) { page = "" }
+                    "eq" -> Box(Modifier.fillMaxSize().background(AureliaPalette.backgroundBase)) { EqualizerScreen(viewModel) }
+                    "lists" -> Column(Modifier.fillMaxSize().background(AureliaPalette.backgroundBase).statusBarsPadding()
+                        .verticalScroll(rememberScrollState()).padding(20.dp)) {
+                        playlists.forEach { list ->
+                            Text(list.name, color = AureliaPalette.inkPrimary, fontSize = 18.sp,
+                                modifier = Modifier.fillMaxWidth().clickable {
+                                    val byId = all.associateBy { it.id }
+                                    val songs = list.trackIdsCsv.split(",").mapNotNull { byId[it.toLongOrNull()] }
+                                    if (songs.isNotEmpty()) viewModel.playTrack(songs.first(), songs, replace = true)
+                                    page = ""
+                                }.padding(vertical = 14.dp))
+                        }
+                    }
+                }
+                TrackMenu(viewModel)
+                ToastHost()
+                androidx.compose.runtime.DisposableEffect(Unit) {
+                    onDispose { menuTrack = null; openedSongInfo = null; openedAlbum = null; openedArtist = null }
+                }
+                if (page == "eq" || page == "lists") Box(Modifier.align(androidx.compose.ui.Alignment.BottomCenter).padding(bottom = 24.dp)) {
+                    LiquidGlassCapsule(selected = false, onClick = { page = "" }) {
+                        Text("Back to player", color = AureliaPalette.inkPrimary, fontSize = 13.sp)
+                    }
+                }
+                if (page.isEmpty()) Box(Modifier.align(androidx.compose.ui.Alignment.TopCenter).statusBarsPadding().padding(top = 2.dp)) {
+                    LiquidGlassCapsule(selected = false, onClick = { page = "lists" }) {
+                        Text("Playlists", color = AureliaPalette.inkPrimary, fontSize = 12.sp)
+                    }
+                }
+            }
         }
     }
 }

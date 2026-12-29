@@ -41,6 +41,8 @@ object WidgetState {
     var tabText: String = ""
 }
 
+@Volatile internal var widgetArtistInk = -1
+
 class AureliaWidgetProvider : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
@@ -195,6 +197,31 @@ class AureliaWidgetProvider : AppWidgetProvider() {
             return out
         }
 
+        /** Colours text and glass from the most vivid tone in the cover; panels stay dark so text is readable. */
+        private fun tint(views: RemoteViews, art: Bitmap) {
+            val small = Bitmap.createScaledBitmap(art, 12, 12, true)
+            var best = floatArrayOf(0f, 0f, 0f)
+            val hsv = FloatArray(3)
+            for (x in 0 until 12) for (y in 0 until 12) {
+                android.graphics.Color.colorToHSV(small.getPixel(x, y), hsv)
+                if (hsv[1] * hsv[2] > best[1] * best[2]) best = hsv.copyOf()
+            }
+            fun shade(s: Float, v: Float, alpha: Int = 255) =
+                android.graphics.Color.HSVToColor(alpha, floatArrayOf(best[0], minOf(best[1], s), v))
+            widgetArtistInk = shade(0.5f, 1f)
+            views.setTextColor(R.id.widget_title, shade(0.22f, 1f))
+            views.setTextColor(R.id.widget_artist, widgetArtistInk)
+            views.setTextColor(R.id.widget_lyric, shade(0.12f, 1f))
+            listOf(R.id.widget_tab_queue, R.id.widget_tab_fav, R.id.widget_tab_recent).forEach {
+                views.setTextColor(it, shade(0.35f, 1f))
+            }
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                val glass = android.content.res.ColorStateList.valueOf(shade(0.8f, 0.34f, 235))
+                listOf(R.id.widget_header, R.id.widget_lyric, R.id.widget_controls, R.id.widget_tabs, R.id.widget_list)
+                    .forEach { views.setColorStateList(it, "setBackgroundTintList", glass) }
+            }
+        }
+
         private fun updateSingle(context: Context, manager: AppWidgetManager, widgetId: Int) {
             val views = RemoteViews(context.packageName, R.layout.widget_aurelia)
             views.setTextViewText(R.id.widget_title, WidgetState.title)
@@ -206,7 +233,7 @@ class AureliaWidgetProvider : AppWidgetProvider() {
             )
             (loadArt(context, WidgetState.trackUri) ?: WidgetState.trackUri?.let {
                 BitmapFactory.decodeFile(ArtStore.trackArt(context, it).path)?.let { b -> Bitmap.createScaledBitmap(b, 180, 180, true) }
-            })?.let { views.setImageViewBitmap(R.id.widget_art, rounded(it)) }
+            })?.let { views.setImageViewBitmap(R.id.widget_art, rounded(it)); tint(views, it) }
             if (android.os.Build.VERSION.SDK_INT >= 31) {
                 val tall = manager.getAppWidgetOptions(widgetId).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT) >= 220
                 val side = if (tall) 96f else 50f

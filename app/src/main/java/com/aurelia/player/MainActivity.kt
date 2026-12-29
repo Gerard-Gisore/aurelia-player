@@ -100,7 +100,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
-private fun aureliaTypography(): androidx.compose.material3.Typography {
+internal fun aureliaTypography(): androidx.compose.material3.Typography {
     val family = androidx.compose.ui.text.font.FontFamily(
         listOf(400, 500, 600, 700, 800).map { weight ->
             androidx.compose.ui.text.font.Font(

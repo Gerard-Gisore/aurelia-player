@@ -308,6 +308,12 @@ fun SongListScreen(
                                         onClick = { viewModel.enqueueMultiple(displayed, next = true); showMenu = false }
                                     )
                                     if (playlistEntity != null) {
+                                        viewModel.playlists.collectAsState().value.filter { it.id != playlistEntity.id }.forEach { other ->
+                                            DropdownMenuItem(
+                                                text = { Text("Merge in: ${other.name}", color = AureliaPalette.inkPrimary) },
+                                                onClick = { viewModel.mergePlaylists(playlistEntity, other); showMenu = false }
+                                            )
+                                        }
                                         DropdownMenuItem(
                                             text = { Text("Edit playlist", color = AureliaPalette.inkPrimary) },
                                             leadingIcon = { Icon(Icons.Rounded.Edit, null, tint = AureliaPalette.inkPrimary) },
@@ -423,6 +429,7 @@ fun SongListScreen(
                     Spacer(Modifier.height(14.dp))
                 }
 
+                item { SectionAbout(viewModel, list) }
                 if (displayed.isEmpty()) {
                     item {
                         LiquidGlassPanel(modifier = Modifier.fillMaxWidth(), tier = GlassTier.SUBTLE, contentPadding = PaddingValues(24.dp)) {
@@ -561,13 +568,28 @@ fun OnlineTrackGlassRow(
     inLibrary: Boolean,
     onClick: () -> Unit
 ) {
+    val spotifyContext = androidx.compose.ui.platform.LocalContext.current
+    fun openSpotify() {
+        val link = android.net.Uri.parse("https://open.spotify.com/search/" + android.net.Uri.encode("${item.artist} ${item.title}"))
+        // Ask the Spotify app to play this exact title and artist; search is only the fallback.
+        val play = android.content.Intent(android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH)
+            .setPackage("com.spotify.music")
+            .putExtra(android.provider.MediaStore.EXTRA_MEDIA_FOCUS, android.provider.MediaStore.Audio.Media.ENTRY_CONTENT_TYPE)
+            .putExtra(android.provider.MediaStore.EXTRA_MEDIA_TITLE, item.title)
+            .putExtra(android.provider.MediaStore.EXTRA_MEDIA_ARTIST, item.artist)
+            .putExtra(android.app.SearchManager.QUERY, "${item.title} ${item.artist}")
+        runCatching { spotifyContext.startActivity(play) }.onFailure {
+            runCatching { spotifyContext.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, link)) }
+        }
+    }
     val downloads by com.aurelia.player.media.YtDlpDownloadManager.tasks.collectAsState()
     val task = downloads.firstOrNull { it.label == "${item.artist} - ${item.title}" }
     val busy = task != null && task.status != com.aurelia.player.media.DownloadStatus.FAILED &&
         task.status != com.aurelia.player.media.DownloadStatus.DONE
     val accent = LocalAdaptiveAccent.current
     LiquidGlassPanel(
-        modifier = Modifier.fillMaxWidth().clickable { if (busy) AureliaToast.show("Already downloading") else onClick() },
+        // Tapping the row only listens; downloading happens from the download button alone.
+        modifier = Modifier.fillMaxWidth().clickable { if (inLibrary) onClick() else openSpotify() },
         cornerRadius = 18.dp,
         contentPadding = PaddingValues(10.dp),
         tier = GlassTier.SUBTLE
@@ -591,7 +613,7 @@ fun OnlineTrackGlassRow(
             Column(Modifier.weight(1f)) {
                 Text(item.title, color = AureliaPalette.inkPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    "${item.artist}${if (inLibrary) " • In Library" else " • Tap to Download"}",
+                    "${item.artist}${if (inLibrary) " • In Library" else " • Tap to listen"}",
                     color = if (inLibrary) accent else AureliaPalette.inkSecondary,
                     fontSize = 11.5.sp,
                     maxLines = 1,
@@ -608,22 +630,9 @@ fun OnlineTrackGlassRow(
             }
         }
         if (!inLibrary) {
-            val spotifyContext = androidx.compose.ui.platform.LocalContext.current
             Text("♫ Listen on Spotify", color = readableAccent(Color(0xFF5CE08A)), fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier.clickable {
-                    val link = android.net.Uri.parse("https://open.spotify.com/search/" + android.net.Uri.encode("${item.artist} ${item.title}"))
-                    // Ask the Spotify app to play this exact title and artist; search is only the fallback.
-                    val play = android.content.Intent(android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH)
-                        .setPackage("com.spotify.music")
-                        .putExtra(android.provider.MediaStore.EXTRA_MEDIA_FOCUS, android.provider.MediaStore.Audio.Media.ENTRY_CONTENT_TYPE)
-                        .putExtra(android.provider.MediaStore.EXTRA_MEDIA_TITLE, item.title)
-                        .putExtra(android.provider.MediaStore.EXTRA_MEDIA_ARTIST, item.artist)
-                        .putExtra(android.app.SearchManager.QUERY, "${item.title} ${item.artist}")
-                    runCatching { spotifyContext.startActivity(play) }.onFailure {
-                        runCatching { spotifyContext.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, link)) }
-                    }
-                }.padding(vertical = 4.dp))
+                modifier = Modifier.clickable { openSpotify() }.padding(vertical = 4.dp))
         }
         if (task != null && !inLibrary) {
             Text("${task.status.name.lowercase()} ${task.percent.toInt()}%", color = AureliaPalette.inkSecondary, fontSize = 11.sp)

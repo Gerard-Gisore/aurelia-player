@@ -65,6 +65,7 @@ fun LiquidChrome() {
 @Composable
 fun RowActions(viewModel: PlayerViewModel, track: Track, onPlay: () -> Unit) {
     val context = LocalContext.current
+    val delete = rememberDeleteFromDevice(viewModel)
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
@@ -87,6 +88,7 @@ fun RowActions(viewModel: PlayerViewModel, track: Track, onPlay: () -> Unit) {
                     .putExtra(Intent.EXTRA_STREAM, Uri.parse(track.uri)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 runCatching { context.startActivity(Intent.createChooser(send, "Share song")) }
             }
+            Action("Delete", "✕", false) { delete(track) }
         }
         val facts = listOf(track.genre, track.year.toString().takeIf { it != "0" }.orEmpty(), Countries.nameOf(track.artist))
             .filter { it.isNotBlank() }.joinToString(" · ")

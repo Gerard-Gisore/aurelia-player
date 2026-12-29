@@ -237,6 +237,7 @@ class PlayerViewModel @Inject constructor(
     val device: StateFlow<String?> = _device
 
     private fun watchDevices() {
+        startEqRules()
         val am = getApplication<Application>().getSystemService(android.media.AudioManager::class.java)
         fun refresh() {
             // 3/4 wired, 8 Bluetooth, 11/22 USB, 26/27 LE Audio
@@ -438,10 +439,9 @@ class PlayerViewModel @Inject constructor(
         val days = p.getInt("days", 0)
         if (days == 0 || android.os.Build.VERSION.SDK_INT < 29 || _rawTracks.value.isEmpty()) return
         if (System.currentTimeMillis() - p.getLong("last", 0) < days * 86_400_000L) return
-        p.edit().putLong("last", System.currentTimeMillis()).apply()
         viewModelScope.launch {
             val json = backupJson()
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val saved = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 runCatching {
                     val files = android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI
                     val values = android.content.ContentValues().apply {
@@ -457,9 +457,10 @@ class PlayerViewModel @Inject constructor(
                     old.drop(p.getInt("keep", 5)).forEach {
                         app.contentResolver.delete(android.content.ContentUris.withAppendedId(files, it), null, null)
                     }
-                }
+                }.isSuccess
             }
-            AureliaToast.show("Automatic backup saved")
+            if (saved) p.edit().putLong("last", System.currentTimeMillis()).apply()
+            AureliaToast.show(if (saved) "Automatic backup saved" else "Automatic backup failed; will retry")
         }
     }
 
@@ -472,7 +473,7 @@ class PlayerViewModel @Inject constructor(
             absorbPending()
             com.aurelia.player.media.AureliaNotifier.schedule(getApplication())
             if (enrichJob?.isActive != true && AureliaUiPrefs.autoEnrichEnabled && _isOnline.value) enrichJob = viewModelScope.launch {
-                _rawTracks.value.filter { it.id !in _enrichedMeta.value }.take(150).forEach { t ->
+                _rawTracks.value.filter { it.id !in _enrichedMeta.value }.forEach { t ->
                     metadataEnricher.enrichTrack(t)?.let { _enrichedMeta.value = _enrichedMeta.value + (t.id to it) }
                     delay(350)
                 }
@@ -1201,6 +1202,14 @@ class PlayerViewModel @Inject constructor(
         else picks.entries.joinToString("\n", "Updated:\n") { "• ${it.key.name}: +${it.value.size}" }
     }
 
+    /** Copies another playlist into this one, skipping repeats of the same song; the source is kept. */
+    fun mergePlaylists(target: PlaylistEntity, source: PlaylistEntity) {
+        val byId = _rawTracks.value.associateBy { it.id }
+        fun songs(p: PlaylistEntity) = p.trackIdsCsv.split(",").mapNotNull { byId[it.toLongOrNull()] }
+        val seen = songs(target).map { songKey(it) }.toMutableSet()
+        addMultipleToPlaylist(target, songs(source).filter { seen.add(songKey(it)) })
+    }
+
     fun addMultipleToPlaylist(pl: PlaylistEntity, tracksToAdd: List<Track>) = viewModelScope.launch {
         AureliaToast.show("Added ${tracksToAdd.size} songs to ${pl.name}")
         val ids = pl.trackIdsCsv.split(",").filter { it.isNotBlank() }
@@ -1221,6 +1230,12 @@ class PlayerViewModel @Inject constructor(
 
     fun createPlaylist(name: String, ids: List<Long> = emptyList(), category: String = "user", desc: String = "") {
         if (name.isBlank()) return
+        playlists.value.firstOrNull { it.name.equals(name.trim(), true) }?.let { existing ->
+            val have = existing.trackIdsCsv.split(",").toSet()
+            val byId = _rawTracks.value.associateBy { it.id }
+            addMultipleToPlaylist(existing, ids.distinct().filter { it.toString() !in have }.mapNotNull { byId[it] })
+            return
+        }
         AureliaToast.show("Playlist \"${name.trim()}\" saved (${ids.size} songs)")
         viewModelScope.launch {
             playlistDao.insert(
@@ -1265,7 +1280,7 @@ class PlayerViewModel @Inject constructor(
         if (question.isBlank() || _aiThinking.value) return
         _aiMessages.value = _aiMessages.value + AiMessage(isUser = true, text = question.trim())
         // Filing new songs into existing playlists is done on the phone, so it works when Gemini is busy.
-        if (question.contains("update", true) && question.contains("playlist", true)) {
+        if (question.contains("update", true) && question.contains("playlist", true) && question.contains("new", true)) {
             _aiMessages.value = _aiMessages.value + AiMessage(isUser = false, text = fileNewSongs())
             return
         }
@@ -1274,13 +1289,17 @@ class PlayerViewModel @Inject constructor(
             val reply = geminiService.ask(
                 apiKey = geminiApiKey.value,
                 model = geminiModel.value,
-                question = question,
+                question = question + "\n\n(App rules: if a number of songs is asked, give that many. For charts or greatest-of-all-time lists, " +
+                    "put every song of the list in onlineSongs, including ones in the library; the app matches them. " +
+                    "Existing playlists: " + playlists.value.joinToString("; ") { it.name } +
+                    ". To update one, use its exact name in createPlaylist and do not invent a new one.)",
                 tracks = _rawTracks.value,
                 currentTrack = _currentTrack.value
             )
             val validIds = _rawTracks.value.map { it.id }.toSet()
             val autoDraft = reply.autoCreatePlaylist
-            val verifiedIds = autoDraft?.trackIds?.filter { it in validIds }?.distinct().orEmpty()
+            val owned = if (autoDraft == null) emptyList() else reply.onlineSongs.mapNotNull { findLocalMatch(it.artist, it.title)?.id }
+            val verifiedIds = (autoDraft?.trackIds?.filter { it in validIds }.orEmpty() + owned).distinct()
             reply.actions.forEach { runAiAction(it) }
             val outside = reply.onlineSongs.filter { findLocalMatch(it.artist, it.title) == null }
             if (outside.isNotEmpty()) aiOnlineMix = com.aurelia.player.media.OnlineMix(

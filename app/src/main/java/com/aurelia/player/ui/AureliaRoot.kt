@@ -273,6 +273,7 @@ fun AureliaRoot(viewModel: PlayerViewModel) {
                     }
                 }
 
+                BarStack {
                 // Keep synced lyrics & mini player visible even while keyboard is open
                 currentTrack?.let { track ->
                     // No room for the lyric line when the screen is short.
@@ -319,6 +320,7 @@ fun AureliaRoot(viewModel: PlayerViewModel) {
                             .navigationBarsPadding()
                             .padding(bottom = 8.dp)
                     )
+                }
                 }
             }
 
@@ -557,6 +559,12 @@ private fun LibraryScreen(
     val accent = LocalAdaptiveAccent.current
 
     var filter by rememberSaveable { mutableStateOf("Songs") }
+    val visited = remember { androidx.compose.runtime.mutableStateListOf<String>() }
+    LaunchedEffect(filter) { visited.remove(filter); visited.add(filter) }
+    BackHandler(enabled = visited.size > 1) {
+        visited.removeAt(visited.lastIndex)
+        filter = visited.last()
+    }
     var selectedIds by remember { mutableStateOf(emptySet<Long>()) }
     val selectionMode = selectedIds.isNotEmpty()
     var showCreatePlaylist by remember { mutableStateOf(false) }

@@ -217,10 +217,10 @@ class GeminiService @Inject constructor() {
         tracks: List<Track>,
         currentTrack: Track?
     ): AiReply = withContext(Dispatchers.IO) {
-        val qLow = question.lowercase()
+        val qLow = question.substringBefore("\n\n(App rules").lowercase()
         val wantsFreshHits = qLow.contains("hit") || qLow.contains("right now") || qLow.contains("outside") ||
             qLow.contains("trending") || qLow.contains("new music") || qLow.contains("latest") ||
-            qLow.contains("current") || qLow.contains("chart") || qLow.contains("2025") || qLow.contains("2026") || qLow.contains("christmas") || qLow.contains("holiday") || qLow.contains("new year")
+            qLow.contains("current") || qLow.contains("chart") || qLow.contains("greatest") || qLow.contains("all time") || qLow.contains("all-time") || qLow.contains("best") || qLow.contains("search the web") || qLow.contains("2025") || qLow.contains("2026") || qLow.contains("christmas") || qLow.contains("holiday") || qLow.contains("new year")
         val wantsPlaylist = qLow.contains("playlist") || qLow.contains("create") || qLow.contains("build a") ||
             qLow.contains("make me a mix") || qLow.contains("make a mix")
 

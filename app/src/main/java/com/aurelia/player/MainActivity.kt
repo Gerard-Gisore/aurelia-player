@@ -63,6 +63,7 @@ class MainActivity : ComponentActivity() {
                 if (Build.VERSION.SDK_INT <= 28) add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
             }
             add(Manifest.permission.RECORD_AUDIO)
+            add(Manifest.permission.READ_CALENDAR)
         }.toTypedArray()
 
         permissionsLauncher.launch(perms)

@@ -114,6 +114,7 @@ fun HomeScreen(
     val recentlyAdded = remember(tracks) {
         tracks.sortedByDescending { it.dateAdded }.take(12)
     }
+    val calendarContext = androidx.compose.ui.platform.LocalContext.current
     val dailyMixTracks = remember(tracks) {
         val favs = tracks.filter { it.isFavorite }.shuffled()
         val played = tracks.sortedByDescending { it.playCount }.take(15)
@@ -281,6 +282,20 @@ fun HomeScreen(
                                 )
                             }
                         )
+                    }
+                    com.aurelia.player.media.AureliaMoments.all(calendarContext).forEach { moment ->
+                        item {
+                            val mix = remember(tracks, moment.key) { com.aurelia.player.media.AureliaMoments.tracks(moment, tracks) }
+                            MixCollageCard(
+                                title = moment.title,
+                                subtitle = "${mix.size} tracks • Updates daily",
+                                sampleTracks = mix,
+                                onClick = {
+                                    openedPlaylistMeta = OpenedPlaylistData(name = moment.title, tracks = mix,
+                                        description = "Picked for this moment.", categoryBadge = "Moments")
+                                }
+                            )
+                        }
                     }
                     buildSmartMixes(tracks).forEach { (mixName, builder) ->
                         item {

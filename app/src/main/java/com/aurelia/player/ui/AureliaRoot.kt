@@ -181,6 +181,12 @@ fun AureliaRoot(viewModel: PlayerViewModel) {
             viewModel.allTracks.first { it.isNotEmpty() }
             openPlayerRequest = "player"
             viewModel.playAfternoonMix()
+        } else if (where?.startsWith("moment:") == true) {
+            val library = viewModel.allTracks.first { it.isNotEmpty() }
+            val moment = com.aurelia.player.media.AureliaMoments.of(where.removePrefix("moment:"), viewModel.getApplication<android.app.Application>())
+            val mix = com.aurelia.player.media.AureliaMoments.tracks(moment, library)
+            openPlayerRequest = "player"
+            viewModel.playTrack(mix.first(), mix, replace = true)
         } else if (where != null && currentTrack != null) {
             startWithLyrics = where == "lyrics"
             showNowPlaying = true

@@ -13,9 +13,13 @@ import java.util.Calendar
 
 class AureliaNotifier : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.getStringExtra("kind") == "afternoon")
-            post(context, 62, "Your afternoon mix is ready", "Tap to play it", "afternoon")
-        else post(context, 61, "Today's recommendations", "Gems picked from your listening", "recs")
+        val slot = intent.getStringExtra("kind") ?: return
+        // On weekends and special dates the morning and evening calls use that day's mix.
+        val moment = AureliaMoments.calendar(context)?.takeIf { slot != "evening" }
+            ?: AureliaMoments.special()?.takeIf { slot != "afternoon" } ?: AureliaMoments.of(slot, context)
+        val name = context.getSharedPreferences("aurelia_ui_prefs_v33", 0).getString("user_name", "").orEmpty()
+        val line = if (name.isBlank()) moment.call.replaceFirstChar { it.uppercase() } else "$name, ${moment.call}"
+        post(context, 61, moment.title, line, "moment:" + moment.key)
     }
 
     companion object {
@@ -33,10 +37,10 @@ class AureliaNotifier : BroadcastReceiver() {
             }
         }
 
-        /** Inexact daily reminders at 9:00 and 14:00; re-armed each time the app opens. */
+        /** Inexact daily reminders at 7:00, 13:00 and 18:00; re-armed each time the app opens. */
         fun schedule(context: Context) {
             val alarms = context.getSystemService(AlarmManager::class.java)
-            listOf(Triple(71, 9, "recs"), Triple(72, 14, "afternoon")).forEach { (code, hour, kind) ->
+            listOf(Triple(71, 7, "morning"), Triple(72, 13, "afternoon"), Triple(73, 18, "evening")).forEach { (code, hour, kind) ->
                 val at = Calendar.getInstance().apply {
                     set(Calendar.HOUR_OF_DAY, hour); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0)
                     if (timeInMillis <= System.currentTimeMillis()) add(Calendar.DAY_OF_YEAR, 1)

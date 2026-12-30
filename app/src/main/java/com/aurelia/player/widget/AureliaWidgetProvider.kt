@@ -58,13 +58,10 @@ object WidgetState {
 internal var widgetArtistInk = -1
 
 /**
- * 3D Refractive Liquid Glass Home Screen Widget.
- * - Uses multi-pass layered refractive glass Canvas rendering (blurred artwork depth,
- *   caustic light pools, chromatic edge dispersion, wet top specular streak, metallic rim bevel).
- * - Preserves adaptive vivid album-art ink colors (fixed the previous Color.WHITE overwrite bug
- *   and alpha = 0 glass tint bug).
- * - Dynamically adapts between Compact / Medium / Expanded layouts on resize.
- * - Uses AureliaWidgetListService to match AndroidManifest.xml.
+ * 3D Refractive Liquid Glass Home Screen Widget (v3.46.0).
+ * - Replaces the old 20x20 pixelated downscale with a smooth multi-pass Stack Blur.
+ * - Matches the backdrop bitmap aspect ratio to the widget size so rounded corners stay crisp.
+ * - Routes widget buttons to the real in-app screens (eq, fx, playlist, lyrics, player, queue).
  */
 class AureliaWidgetProvider : AppWidgetProvider() {
 
@@ -166,11 +163,11 @@ class AureliaWidgetProvider : AppWidgetProvider() {
         private var color = 0xFF281D52.toInt()
 
         private fun extractVividHue(art: Bitmap): FloatArray {
-            val small = Bitmap.createScaledBitmap(art, 12, 12, true)
+            val small = Bitmap.createScaledBitmap(art, 16, 16, true)
             var best = floatArrayOf(255f, 0.65f, 0.9f)
             var bestScore = 0f
             val hsv = FloatArray(3)
-            for (x in 0 until 12) for (y in 0 until 12) {
+            for (x in 0 until 16) for (y in 0 until 16) {
                 Color.colorToHSV(small.getPixel(x, y), hsv)
                 val score = hsv[1] * hsv[2]
                 if (score > bestScore) {
@@ -195,37 +192,106 @@ class AureliaWidgetProvider : AppWidgetProvider() {
             return color
         }
 
+        /** Smooth multi-pass box blur in pure Kotlin (eliminates blocky 20x20 pixelation). */
+        private fun smoothBlur(source: Bitmap, radius: Int = 14, passes: Int = 2): Bitmap {
+            val w = source.width
+            val h = source.height
+            val pixels = IntArray(w * h)
+            val tmp = IntArray(w * h)
+            source.getPixels(pixels, 0, w, 0, 0, w, h)
+
+            val div = radius * 2 + 1
+            repeat(passes) {
+                // Horizontal pass
+                for (y in 0 until h) {
+                    val row = y * w
+                    var rSum = 0
+                    var gSum = 0
+                    var bSum = 0
+                    for (i in -radius..radius) {
+                        val c = pixels[row + i.coerceIn(0, w - 1)]
+                        rSum += (c ushr 16) and 0xFF
+                        gSum += (c ushr 8) and 0xFF
+                        bSum += c and 0xFF
+                    }
+                    for (x in 0 until w) {
+                        tmp[row + x] = (0xFF shl 24) or
+                            ((rSum / div) shl 16) or
+                            ((gSum / div) shl 8) or
+                            (bSum / div)
+                        val oldC = pixels[row + (x - radius).coerceIn(0, w - 1)]
+                        val newC = pixels[row + (x + radius + 1).coerceIn(0, w - 1)]
+                        rSum += ((newC ushr 16) and 0xFF) - ((oldC ushr 16) and 0xFF)
+                        gSum += ((newC ushr 8) and 0xFF) - ((oldC ushr 8) and 0xFF)
+                        bSum += (newC and 0xFF) - (oldC and 0xFF)
+                    }
+                }
+                // Vertical pass
+                for (x in 0 until w) {
+                    var rSum = 0
+                    var gSum = 0
+                    var bSum = 0
+                    for (i in -radius..radius) {
+                        val c = tmp[i.coerceIn(0, h - 1) * w + x]
+                        rSum += (c ushr 16) and 0xFF
+                        gSum += (c ushr 8) and 0xFF
+                        bSum += c and 0xFF
+                    }
+                    for (y in 0 until h) {
+                        pixels[y * w + x] = (0xFF shl 24) or
+                            ((rSum / div) shl 16) or
+                            ((gSum / div) shl 8) or
+                            (bSum / div)
+                        val oldC = tmp[(y - radius).coerceIn(0, h - 1) * w + x]
+                        val newC = tmp[(y + radius + 1).coerceIn(0, h - 1) * w + x]
+                        rSum += ((newC ushr 16) and 0xFF) - ((oldC ushr 16) and 0xFF)
+                        gSum += ((newC ushr 8) and 0xFF) - ((oldC ushr 8) and 0xFF)
+                        bSum += (newC and 0xFF) - (oldC and 0xFF)
+                    }
+                }
+            }
+            return Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
+        }
+
+        /** Center-crop source bitmap to match target aspect ratio so artwork never stretches. */
+        private fun centerCrop(source: Bitmap, targetW: Int, targetH: Int): Bitmap {
+            val scale = maxOf(targetW.toFloat() / source.width, targetH.toFloat() / source.height)
+            val scaledW = maxOf(1, (source.width * scale).toInt())
+            val scaledH = maxOf(1, (source.height * scale).toInt())
+            val scaled = Bitmap.createScaledBitmap(source, scaledW, scaledH, true)
+            val x = ((scaledW - targetW) / 2).coerceAtLeast(0)
+            val y = ((scaledH - targetH) / 2).coerceAtLeast(0)
+            return Bitmap.createBitmap(scaled, x, y, minOf(targetW, scaledW - x), minOf(targetH, scaledH - y))
+        }
+
         /**
-         * True layered 3D refractive Liquid Glass background:
-         * 1) Blurred album-art depth (or deep obsidian-violet fallback gradient)
-         * 2) Dark refractive scrim so lyrics & track titles stay crisp
-         * 3) Bottom caustic light pool & angled internal sheen
-         * 4) Top wet specular refraction streak
-         * 5) Chromatic dual-layer metallic rim bevel (white/cyan/violet)
+         * True layered 3D refractive Liquid Glass background with buttery smooth blur
+         * and uniform circular corners matched to the actual widget aspect ratio.
          */
-        private fun liquidGlassBackdrop(art: Bitmap?, accent: Int, width: Int = 360, height: Int = 360): Bitmap {
+        private fun liquidGlassBackdrop(art: Bitmap?, accent: Int, width: Int, height: Int): Bitmap {
             val out = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(out)
             val clamp = Shader.TileMode.CLAMP
-            val radius = 52f
+            val radius = 36f
             val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
-            // Base depth layer
             if (art != null) {
-                val tiny = Bitmap.createScaledBitmap(art, 20, 20, true)
-                val soft = Bitmap.createScaledBitmap(tiny, width, height, true)
-                paint.shader = BitmapShader(soft, clamp, clamp)
-                canvas.drawRoundRect(4f, 4f, width - 4f, height - 4f, radius, radius, paint)
+                val cropped = centerCrop(art, 128, (128f * height / width).toInt().coerceIn(64, 220))
+                val blurred = smoothBlur(cropped, radius = 14, passes = 2)
+                val full = Bitmap.createScaledBitmap(blurred, width, height, true)
+                paint.shader = BitmapShader(full, clamp, clamp)
+                canvas.drawRoundRect(3f, 3f, width - 3f, height - 3f, radius, radius, paint)
                 paint.shader = null
-                // Frosted tint scrim
-                val tintDark = Color.argb(
-                    178,
-                    (Color.red(accent) * 0.24f).toInt(),
-                    (Color.green(accent) * 0.24f).toInt(),
+
+                // Rich dark refractive glass scrim for sharp white/tinted text legibility
+                val scrim = Color.argb(
+                    188,
+                    (Color.red(accent) * 0.22f).toInt(),
+                    (Color.green(accent) * 0.22f).toInt(),
                     (Color.blue(accent) * 0.30f).toInt()
                 )
-                paint.color = tintDark
-                canvas.drawRoundRect(4f, 4f, width - 4f, height - 4f, radius, radius, paint)
+                paint.color = scrim
+                canvas.drawRoundRect(3f, 3f, width - 3f, height - 3f, radius, radius, paint)
             } else {
                 fun dim(f: Float) = Color.argb(
                     236,
@@ -235,63 +301,63 @@ class AureliaWidgetProvider : AppWidgetProvider() {
                 )
                 paint.shader = LinearGradient(
                     0f, 0f, width.toFloat(), height.toFloat(),
-                    intArrayOf(dim(0.68f), dim(0.36f), dim(0.18f)),
+                    intArrayOf(dim(0.66f), dim(0.34f), dim(0.16f)),
                     null, clamp
                 )
-                canvas.drawRoundRect(4f, 4f, width - 4f, height - 4f, radius, radius, paint)
+                canvas.drawRoundRect(3f, 3f, width - 3f, height - 3f, radius, radius, paint)
             }
 
-            // Internal caustic lens bloom (bottom-left + top-right)
+            // Internal caustic lens bloom
             paint.shader = RadialGradient(
-                width * 0.28f, height * 0.92f, width * 0.65f,
-                intArrayOf(Color.argb(66, Color.red(accent), Color.green(accent), 255), Color.TRANSPARENT),
+                width * 0.25f, height * 0.92f, maxOf(width, height) * 0.55f,
+                intArrayOf(Color.argb(62, Color.red(accent), Color.green(accent), 255), Color.TRANSPARENT),
                 null, clamp
             )
-            canvas.drawRoundRect(4f, 4f, width - 4f, height - 4f, radius, radius, paint)
+            canvas.drawRoundRect(3f, 3f, width - 3f, height - 3f, radius, radius, paint)
 
             paint.shader = RadialGradient(
-                width * 0.85f, height * 0.12f, width * 0.55f,
-                intArrayOf(0x3DFFFFFF, Color.TRANSPARENT),
+                width * 0.85f, height * 0.10f, width * 0.60f,
+                intArrayOf(0x36FFFFFF, Color.TRANSPARENT),
                 null, clamp
             )
-            canvas.drawRoundRect(4f, 4f, width - 4f, height - 4f, radius, radius, paint)
+            canvas.drawRoundRect(3f, 3f, width - 3f, height - 3f, radius, radius, paint)
 
-            // Diagonal refractive sheen band
+            // Diagonal refractive glass sheen
             paint.shader = LinearGradient(
-                0f, 0f, width * 0.9f, height * 0.55f,
-                intArrayOf(0x00FFFFFF, 0x22FFFFFF, 0x00FFFFFF),
-                floatArrayOf(0.1f, 0.42f, 0.72f),
+                0f, 0f, width * 0.9f, height * 0.52f,
+                intArrayOf(0x00FFFFFF, 0x1DFFFFFF, 0x00FFFFFF),
+                floatArrayOf(0.12f, 0.44f, 0.76f),
                 clamp
             )
-            canvas.drawRoundRect(4f, 4f, width - 4f, height - 4f, radius, radius, paint)
+            canvas.drawRoundRect(3f, 3f, width - 3f, height - 3f, radius, radius, paint)
 
             // Top wet specular highlight streak
             paint.shader = LinearGradient(
-                28f, 0f, width - 28f, 0f,
-                intArrayOf(0x00FFFFFF, 0xCCFFFFFF.toInt(), 0x66B8EAFF, 0x00FFFFFF),
-                floatArrayOf(0f, 0.35f, 0.68f, 1f),
+                36f, 0f, width - 36f, 0f,
+                intArrayOf(0x00FFFFFF, 0xC8FFFFFF.toInt(), 0x60B8EAFF, 0x00FFFFFF),
+                floatArrayOf(0f, 0.36f, 0.68f, 1f),
                 clamp
             )
-            canvas.drawRoundRect(28f, 10f, width - 28f, 16f, 3f, 3f, paint)
+            canvas.drawRoundRect(36f, 9f, width - 36f, 14f, 2.5f, 2.5f, paint)
 
-            // Inner chromatic refraction rim (thick soft glow)
+            // Inner chromatic refraction bevel
             paint.style = Paint.Style.STROKE
-            paint.strokeWidth = 10f
+            paint.strokeWidth = 8f
             paint.shader = LinearGradient(
                 0f, 0f, width.toFloat(), height.toFloat(),
-                intArrayOf(0x66FFFFFF, 0x227D5FFF, 0x00FFFFFF, 0x7732D4FF),
+                intArrayOf(0x55FFFFFF, 0x207D5FFF, 0x00FFFFFF, 0x6632D4FF),
                 null, clamp
             )
-            canvas.drawRoundRect(9f, 9f, width - 9f, height - 9f, radius - 4f, radius - 4f, paint)
+            canvas.drawRoundRect(7f, 7f, width - 7f, height - 7f, radius - 3f, radius - 3f, paint)
 
-            // Crisp metallic outer edge highlight
-            paint.strokeWidth = 2.5f
+            // Crisp metallic outer rim
+            paint.strokeWidth = 2.4f
             paint.shader = LinearGradient(
                 0f, 0f, width.toFloat(), height.toFloat(),
-                intArrayOf(0xF5FFFFFF.toInt(), 0x88A890FF.toInt(), 0x5548C9FF, 0xE6FFFFFF.toInt()),
+                intArrayOf(0xF0FFFFFF.toInt(), 0x80A890FF.toInt(), 0x5548C9FF, 0xDDFFFFFF.toInt()),
                 null, clamp
             )
-            canvas.drawRoundRect(4f, 4f, width - 4f, height - 4f, radius, radius, paint)
+            canvas.drawRoundRect(3f, 3f, width - 3f, height - 3f, radius, radius, paint)
 
             return out
         }
@@ -313,7 +379,7 @@ class AureliaWidgetProvider : AppWidgetProvider() {
                 retriever.setDataSource(context, Uri.parse(uriStr))
                 val bytes = retriever.embeddedPicture ?: return null
                 val raw = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
-                val scaled = Bitmap.createScaledBitmap(raw, 180, 180, true)
+                val scaled = Bitmap.createScaledBitmap(raw, 200, 200, true)
                 WidgetState.lastArtUri = uriStr
                 WidgetState.cachedArt = scaled
                 scaled
@@ -336,7 +402,6 @@ class AureliaWidgetProvider : AppWidgetProvider() {
             )
         }
 
-        /** Square crop with soft rounded glass corners and thin luminous rim. */
         private fun roundedArt(source: Bitmap): Bitmap {
             val side = minOf(source.width, source.height)
             val square = Bitmap.createBitmap(
@@ -353,7 +418,6 @@ class AureliaWidgetProvider : AppWidgetProvider() {
             paint.shader = BitmapShader(square, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
             canvas.drawRoundRect(0f, 0f, side.toFloat(), side.toFloat(), r, r, paint)
 
-            // Crisp metallic inner rim on cover art
             paint.shader = LinearGradient(
                 0f, 0f, side.toFloat(), side.toFloat(),
                 intArrayOf(0xCCFFFFFF.toInt(), 0x33B09CFF, 0x9970E1FF.toInt()),
@@ -365,10 +429,6 @@ class AureliaWidgetProvider : AppWidgetProvider() {
             return out
         }
 
-        /**
-         * Adaptive album-art tinting for both text inks and layered glass panels.
-         * Fixed the previous alpha = 0 bug (now uses real translucent glass alpha).
-         */
         private fun applyAdaptiveGlassTint(views: RemoteViews, bestHsv: FloatArray) {
             fun shade(s: Float, v: Float, alpha: Int = 255) =
                 Color.HSVToColor(alpha, floatArrayOf(bestHsv[0], minOf(bestHsv[1], s), v))
@@ -399,11 +459,16 @@ class AureliaWidgetProvider : AppWidgetProvider() {
         private fun updateSingle(context: Context, manager: AppWidgetManager, widgetId: Int) {
             val views = RemoteViews(context.packageName, R.layout.widget_aurelia)
             val opts = manager.getAppWidgetOptions(widgetId)
-            val minHeightDp = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 180)
+            val minWidthDp = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 280).coerceAtLeast(180)
+            val minHeightDp = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 240).coerceAtLeast(110)
             val isCompact = minHeightDp < 140
             val isExpanded = minHeightDp >= 220
 
-            // Responsive expand/collapse sections so every size stays readable and usable
+            // Compute portrait/landscape backdrop dimensions matching actual widget aspect ratio
+            val aspect = minHeightDp.toFloat() / minWidthDp.toFloat()
+            val bgW = 360
+            val bgH = (bgW * aspect).toInt().coerceIn(220, 560)
+
             views.setViewVisibility(R.id.widget_lyric, if (isCompact) View.GONE else View.VISIBLE)
             views.setViewVisibility(R.id.widget_tools, if (isCompact) View.GONE else View.VISIBLE)
             views.setViewVisibility(R.id.widget_tabs, if (isExpanded) View.VISIBLE else View.GONE)
@@ -428,7 +493,7 @@ class AureliaWidgetProvider : AppWidgetProvider() {
             val art = loadArt(context, WidgetState.trackUri) ?: WidgetState.trackUri?.let {
                 runCatching {
                     BitmapFactory.decodeFile(ArtStore.trackArt(context, it).path)
-                        ?.let { b -> Bitmap.createScaledBitmap(b, 180, 180, true) }
+                        ?.let { b -> Bitmap.createScaledBitmap(b, 200, 200, true) }
                 }.getOrNull()
             }
 
@@ -438,28 +503,26 @@ class AureliaWidgetProvider : AppWidgetProvider() {
 
             if (Build.VERSION.SDK_INT >= 31) {
                 val side = when {
-                    isExpanded -> 64f
+                    isExpanded -> 60f
                     isCompact -> 46f
-                    else -> 54f
+                    else -> 52f
                 }
                 views.setViewLayoutWidth(R.id.widget_art, side, TypedValue.COMPLEX_UNIT_DIP)
                 views.setViewLayoutHeight(R.id.widget_art, side, TypedValue.COMPLEX_UNIT_DIP)
             }
 
-            // Cached 3D refractive Liquid Glass backdrop per track URI
             val accent = artColor(context)
-            val bgKey = "${WidgetState.trackUri}_$accent"
+            val bgKey = "${WidgetState.trackUri}_${accent}_${bgW}x${bgH}"
             val bg = if (bgKey == WidgetState.lastBgKey && WidgetState.cachedBg != null) {
                 WidgetState.cachedBg!!
             } else {
-                liquidGlassBackdrop(art, accent).also {
+                liquidGlassBackdrop(art, accent, bgW, bgH).also {
                     WidgetState.lastBgKey = bgKey
                     WidgetState.cachedBg = it
                 }
             }
             views.setImageViewBitmap(R.id.widget_bg, bg)
 
-            // Apply adaptive vivid colors AFTER setting backdrop (no longer overwritten by Color.WHITE!)
             val hsv = if (art != null) extractVividHue(art) else floatArrayOf(255f, 0.65f, 0.9f)
             applyAdaptiveGlassTint(views, hsv)
 
@@ -471,7 +534,6 @@ class AureliaWidgetProvider : AppWidgetProvider() {
             views.setTextColor(R.id.widget_repeat, if (WidgetState.repeat == 0) accentDim else accentActive)
             views.setTextViewText(R.id.widget_repeat, if (WidgetState.repeat == 1) "↻1" else "↻")
 
-            // Transport & favorite actions
             views.setOnClickPendingIntent(R.id.widget_root, open(context, "player", 0))
             views.setOnClickPendingIntent(R.id.widget_art, open(context, "player", 11))
             views.setOnClickPendingIntent(R.id.widget_lyric, open(context, "lyrics", 12))
@@ -482,13 +544,12 @@ class AureliaWidgetProvider : AppWidgetProvider() {
             views.setOnClickPendingIntent(R.id.widget_shuffle, pendingBroadcast(context, ACTION_SHUFFLE, 5))
             views.setOnClickPendingIntent(R.id.widget_repeat, pendingBroadcast(context, ACTION_REPEAT, 6))
 
-            // Audio tools & quick actions (deep-linked into the app's Liquid Glass screens)
+            // Audio tools & quick actions -> handled in AureliaRoot.kt
             views.setOnClickPendingIntent(R.id.widget_tool_eq, open(context, "eq", 14))
             views.setOnClickPendingIntent(R.id.widget_tool_fx, open(context, "fx", 15))
             views.setOnClickPendingIntent(R.id.widget_tool_playlist, open(context, "playlist", 16))
             views.setOnClickPendingIntent(R.id.widget_tool_lyrics, open(context, "lyrics", 17))
 
-            // Tabs & Queue/Favorites/Recent RemoteViews list
             views.setOnClickPendingIntent(R.id.widget_tab_queue, pendingBroadcast(context, TAB_QUEUE, 7))
             views.setOnClickPendingIntent(R.id.widget_tab_fav, pendingBroadcast(context, TAB_FAV, 8))
             views.setOnClickPendingIntent(R.id.widget_tab_recent, pendingBroadcast(context, TAB_RECENT, 9))

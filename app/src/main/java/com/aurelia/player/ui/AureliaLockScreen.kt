@@ -1,42 +1,38 @@
 package com.aurelia.player.ui
 
-import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.border
-import com.aurelia.player.aureliaTypography
-import com.aurelia.player.ui.glass.LocalBackdropLayer
-import androidx.compose.ui.graphics.rememberGraphicsLayer
-import com.aurelia.player.ui.glass.LiquidGlassCapsule
-import com.aurelia.player.ui.glass.LocalAdaptiveAccent
-import com.aurelia.player.ui.glass.LocalGlassProfile
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -46,45 +42,71 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.ViewModelProvider
 import androidx.media3.common.MediaItem
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import coil.compose.AsyncImage
 import com.aurelia.player.audio.AureliaPlaybackService
+import com.aurelia.player.aureliaTypography
 import com.aurelia.player.media.EmbeddedArtRequest
 import com.aurelia.player.ui.glass.GlassTier
 import com.aurelia.player.ui.glass.LiquidGlassButton
+import com.aurelia.player.ui.glass.LiquidGlassCapsule
 import com.aurelia.player.ui.glass.LiquidGlassPanel
+import com.aurelia.player.ui.glass.LocalAdaptiveAccent
+import com.aurelia.player.ui.glass.LocalBackdropLayer
+import com.aurelia.player.ui.glass.LocalGlassProfile
 import com.aurelia.player.widget.WidgetState
+import com.google.common.util.concurrent.ListenableFuture
+import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.delay
 
-/** Shown over the phone's lock screen while music plays. Swipe up to leave. */
+/**
+ * Shown over the phone's lock screen while music plays. Swipe up to leave.
+ * FIX: Added @AndroidEntryPoint so ViewModelProvider can instantiate the Hilt @HiltViewModel
+ * PlayerViewModel instead of crashing the entire process when the screen turns off.
+ */
+@AndroidEntryPoint
 class AureliaLockActivity : ComponentActivity() {
     private var player by mutableStateOf<MediaController?>(null)
-    private var future: com.google.common.util.concurrent.ListenableFuture<MediaController>? = null
+    private var future: ListenableFuture<MediaController>? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (android.os.Build.VERSION.SDK_INT >= 27) setShowWhenLocked(true)
-        else window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
-        AureliaUiPrefs.ensureLoaded(this)
+        if (Build.VERSION.SDK_INT >= 27) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+        } else {
+            @Suppress("DEPRECATION")
+            window.addFlags(
+                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+            )
+        }
+        runCatching { AureliaUiPrefs.ensureLoaded(this) }
         val token = SessionToken(this, ComponentName(this, AureliaPlaybackService::class.java))
         val connecting = MediaController.Builder(this, token).buildAsync()
         future = connecting
-        connecting.addListener({ player = runCatching { connecting.get() }.getOrNull() }, ContextCompat.getMainExecutor(this))
-        val model = androidx.lifecycle.ViewModelProvider(this)[PlayerViewModel::class.java]
-        model.scanLibrary()
+        connecting.addListener(
+            { player = runCatching { connecting.get() }.getOrNull() },
+            ContextCompat.getMainExecutor(this)
+        )
+        val model = ViewModelProvider(this)[PlayerViewModel::class.java]
+        runCatching { model.scanLibrary() }
         setContent { LockPlayer(model) { finish() } }
     }
 
     override fun onDestroy() {
-        future?.let { MediaController.releaseFuture(it) }
+        future?.let { runCatching { MediaController.releaseFuture(it) } }
         super.onDestroy()
     }
 }
 
 private data class NowState(
-    val item: MediaItem? = null, val playing: Boolean = false, val lyric: String = "",
+    val item: MediaItem? = null,
+    val playing: Boolean = false,
+    val lyric: String = "",
     val queue: List<Pair<Int, String>> = emptyList()
 )
 
@@ -116,8 +138,13 @@ private fun LockScreen(player: MediaController?, onClose: () -> Unit) {
             ) { _, amount -> drag += amount }
         }
     ) {
-        if (uri != null) AsyncImage(model = EmbeddedArtRequest(uri), contentDescription = null,
-            contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().blur(36.dp), alpha = 0.7f)
+        if (uri != null) AsyncImage(
+            model = EmbeddedArtRequest(uri),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize().blur(36.dp),
+            alpha = 0.7f
+        )
         Box(Modifier.fillMaxSize().background(Color(0x66040C28)))
         LiquidChrome()
         Column(
@@ -126,29 +153,58 @@ private fun LockScreen(player: MediaController?, onClose: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             val meta = now.item?.mediaMetadata
-            if (uri != null && !isShortScreen()) Box(Modifier.size(232.dp)
-                // Swipe the cover: left for next, right for previous.
-                .pointerInput(player) {
-                    var dx = 0f
-                    detectHorizontalDragGestures(
-                        onDragStart = { dx = 0f },
-                        onDragEnd = { if (dx < -120f) player?.seekToNext() else if (dx > 120f) player?.seekToPrevious() }
-                    ) { _, amount -> dx += amount }
-                }
-                .clip(androidx.compose.foundation.shape.RoundedCornerShape(28.dp))
-                .border(1.5.dp, androidx.compose.ui.graphics.Brush.linearGradient(listOf(
-                    Color.White.copy(alpha = 0.8f), Color(0x33FFFFFF), Color(0xCC8B5CF6))),
-                    androidx.compose.foundation.shape.RoundedCornerShape(28.dp))) {
+            if (uri != null && !isShortScreen()) Box(
+                Modifier.size(232.dp)
+                    .pointerInput(player) {
+                        var dx = 0f
+                        detectHorizontalDragGestures(
+                            onDragStart = { dx = 0f },
+                            onDragEnd = {
+                                if (dx < -120f) player?.seekToNext()
+                                else if (dx > 120f) player?.seekToPrevious()
+                            }
+                        ) { _, amount -> dx += amount }
+                    }
+                    .clip(RoundedCornerShape(28.dp))
+                    .border(
+                        1.5.dp,
+                        Brush.linearGradient(
+                            listOf(Color.White.copy(alpha = 0.8f), Color(0x33FFFFFF), Color(0xCC8B5CF6))
+                        ),
+                        RoundedCornerShape(28.dp)
+                    )
+            ) {
                 SavedCover(uri)
-                AsyncImage(model = EmbeddedArtRequest(uri), contentDescription = "Cover",
-                    contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                AsyncImage(
+                    model = EmbeddedArtRequest(uri),
+                    contentDescription = "Cover",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
             }
-            Text(meta?.title?.toString().orEmpty(), color = AureliaPalette.inkPrimary, fontSize = 24.sp,
-                fontFamily = DisplayFont, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                meta?.title?.toString().orEmpty(),
+                color = AureliaPalette.inkPrimary,
+                fontSize = 24.sp,
+                fontFamily = DisplayFont,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
             Text(meta?.artist?.toString().orEmpty(), color = artistInk(), fontSize = 15.sp, maxLines = 1)
-            if (now.lyric.isNotBlank()) LiquidGlassPanel(Modifier.fillMaxWidth(), cornerRadius = 28.dp, tier = GlassTier.PROMINENT) {
-                Text(now.lyric, color = AureliaPalette.inkPrimary, fontSize = 15.sp, textAlign = TextAlign.Center,
-                    maxLines = 6, modifier = Modifier.fillMaxWidth())
+            if (now.lyric.isNotBlank()) LiquidGlassPanel(
+                Modifier.fillMaxWidth(),
+                cornerRadius = 28.dp,
+                tier = GlassTier.PROMINENT
+            ) {
+                Text(
+                    now.lyric,
+                    color = AureliaPalette.inkPrimary,
+                    fontSize = 15.sp,
+                    textAlign = TextAlign.Center,
+                    maxLines = 6,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
             var position by remember { mutableStateOf(0f) }
             var modes by remember { mutableStateOf(false to 0) }
@@ -161,15 +217,21 @@ private fun LockScreen(player: MediaController?, onClose: () -> Unit) {
                     delay(500)
                 }
             }
-            androidx.compose.material3.Slider(position, { v ->
+            Slider(position, { v ->
                 position = v
                 player?.let { if (it.duration > 0) it.seekTo((v * it.duration).toLong()) }
             })
             Row(horizontalArrangement = Arrangement.spacedBy(32.dp)) {
-                Text(if (modes.first) "Shuffle on" else "Shuffle off", color = AureliaPalette.inkPrimary,
-                    modifier = Modifier.clickable { player?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } })
-                Text(listOf("Repeat off", "Repeat one", "Repeat all")[modes.second], color = AureliaPalette.inkPrimary,
-                    modifier = Modifier.clickable { player?.let { it.repeatMode = (it.repeatMode + 1) % 3 } })
+                Text(
+                    if (modes.first) "Shuffle on" else "Shuffle off",
+                    color = AureliaPalette.inkPrimary,
+                    modifier = Modifier.clickable { player?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } }
+                )
+                Text(
+                    listOf("Repeat off", "Repeat one", "Repeat all")[modes.second],
+                    color = AureliaPalette.inkPrimary,
+                    modifier = Modifier.clickable { player?.let { it.repeatMode = (it.repeatMode + 1) % 3 } }
+                )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(22.dp), verticalAlignment = Alignment.CenterVertically) {
                 LiquidGlassButton(onClick = { player?.seekToPrevious() }, size = 60.dp, dome = true) {
@@ -188,10 +250,16 @@ private fun LockScreen(player: MediaController?, onClose: () -> Unit) {
                 LazyColumn {
                     items(now.queue.size) { k ->
                         val (index, label) = now.queue[k]
-                        Text(label, color = AureliaPalette.inkPrimary, fontSize = 13.sp, maxLines = 1,
+                        Text(
+                            label,
+                            color = AureliaPalette.inkPrimary,
+                            fontSize = 13.sp,
+                            maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.fillMaxWidth().clickable { player?.seekTo(index, 0L); player?.play() }
-                                .padding(vertical = 8.dp))
+                            modifier = Modifier.fillMaxWidth()
+                                .clickable { player?.seekTo(index, 0L); player?.play() }
+                                .padding(vertical = 8.dp)
+                        )
                     }
                 }
             }
@@ -209,15 +277,22 @@ fun LockScreenSettings() {
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Aurelia lock screen", color = AureliaPalette.inkPrimary, fontWeight = FontWeight.Bold)
-                Text("Artwork, lyrics and queue when the screen turns off during playback. Needs \"Display over other apps\".",
-                    color = AureliaPalette.inkSecondary, fontSize = 12.sp)
+                Text(
+                    "Artwork, lyrics and queue when the screen turns off during playback. Needs \"Display over other apps\".",
+                    color = AureliaPalette.inkSecondary,
+                    fontSize = 12.sp
+                )
             }
             Switch(on, { value ->
                 on = value
                 prefs.edit().putBoolean("on", value).apply()
                 if (value && !Settings.canDrawOverlays(context)) runCatching {
-                    context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        Uri.parse("package:" + context.packageName)))
+                    context.startActivity(
+                        Intent(
+                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            Uri.parse("package:" + context.packageName)
+                        )
+                    )
                 }
             })
         }
@@ -251,39 +326,54 @@ private fun LockPlayer(viewModel: PlayerViewModel, onClose: () -> Unit) {
     val all by viewModel.allTracks.collectAsState()
     var page by remember { mutableStateOf("") }
     val layer = rememberGraphicsLayer()
-    androidx.activity.compose.BackHandler(page.isNotEmpty()) { page = "" }
-    androidx.compose.material3.MaterialTheme(colorScheme = androidx.compose.material3.darkColorScheme(), typography = aureliaTypography()) {
-        androidx.compose.runtime.CompositionLocalProvider(LocalGlassProfile provides profile,
-            LocalAdaptiveAccent provides readableAccent(if (userAccent != 0L) androidx.compose.ui.graphics.Color(userAccent) else accent), LocalBackdropLayer provides layer) {
+    BackHandler(page.isNotEmpty()) { page = "" }
+    MaterialTheme(colorScheme = darkColorScheme(), typography = aureliaTypography()) {
+        CompositionLocalProvider(
+            LocalGlassProfile provides profile,
+            LocalAdaptiveAccent provides readableAccent(if (userAccent != 0L) Color(userAccent) else accent),
+            LocalBackdropLayer provides layer
+        ) {
             Box(Modifier.fillMaxSize().background(AureliaPalette.backgroundBase)) {
                 track?.let { AureliaNowPlaying(it, viewModel, onClose, { page = "queue" }, { page = "eq" }) }
                 when (page) {
                     "queue" -> AureliaQueue(viewModel) { page = "" }
-                    "eq" -> Box(Modifier.fillMaxSize().background(AureliaPalette.backgroundBase)) { EqualizerScreen(viewModel) }
-                    "lists" -> Column(Modifier.fillMaxSize().background(AureliaPalette.backgroundBase).statusBarsPadding()
-                        .verticalScroll(rememberScrollState()).padding(20.dp)) {
+                    "eq" -> Box(Modifier.fillMaxSize().background(AureliaPalette.backgroundBase)) {
+                        EqualizerScreen(viewModel)
+                    }
+                    "lists" -> Column(
+                        Modifier.fillMaxSize().background(AureliaPalette.backgroundBase)
+                            .statusBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp)
+                    ) {
                         playlists.forEach { list ->
-                            Text(list.name, color = AureliaPalette.inkPrimary, fontSize = 18.sp,
+                            Text(
+                                list.name,
+                                color = AureliaPalette.inkPrimary,
+                                fontSize = 18.sp,
                                 modifier = Modifier.fillMaxWidth().clickable {
                                     val byId = all.associateBy { it.id }
                                     val songs = list.trackIdsCsv.split(",").mapNotNull { byId[it.toLongOrNull()] }
                                     if (songs.isNotEmpty()) viewModel.playTrack(songs.first(), songs, replace = true)
                                     page = ""
-                                }.padding(vertical = 14.dp))
+                                }.padding(vertical = 14.dp)
+                            )
                         }
                     }
                 }
                 TrackMenu(viewModel)
                 ToastHost()
-                androidx.compose.runtime.DisposableEffect(Unit) {
+                DisposableEffect(Unit) {
                     onDispose { menuTrack = null; openedSongInfo = null; openedAlbum = null; openedArtist = null }
                 }
-                if (page == "eq" || page == "lists") Box(Modifier.align(androidx.compose.ui.Alignment.BottomCenter).padding(bottom = 24.dp)) {
+                if (page == "eq" || page == "lists") Box(
+                    Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp)
+                ) {
                     LiquidGlassCapsule(selected = false, onClick = { page = "" }) {
                         Text("Back to player", color = AureliaPalette.inkPrimary, fontSize = 13.sp)
                     }
                 }
-                if (page.isEmpty()) Box(Modifier.align(androidx.compose.ui.Alignment.TopCenter).statusBarsPadding().padding(top = 2.dp)) {
+                if (page.isEmpty()) Box(
+                    Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 2.dp)
+                ) {
                     LiquidGlassCapsule(selected = false, onClick = { page = "lists" }) {
                         Text("Playlists", color = AureliaPalette.inkPrimary, fontSize = 12.sp)
                     }

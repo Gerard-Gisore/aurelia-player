@@ -171,6 +171,9 @@ fun AureliaRoot(viewModel: PlayerViewModel) {
     LaunchedEffect(openPlayerRequest, currentTrack?.id) {
         val where = openPlayerRequest
         if (where == "downloads") { downloadsRequest = true; openPlayerRequest = null }
+        else if (where == "eq" || where == "fx") { activeTab = AppTab.EQ; openPlayerRequest = null }
+        else if (where == "playlist") { requestedLibraryFilter = "Playlists"; activeTab = AppTab.LIBRARY; openPlayerRequest = null }
+        else if (where == "queue") { showQueue = true; openPlayerRequest = null }
         else if (where == "search" || where == "favorites") {
             requestedLibraryFilter = if (where == "favorites") "Favorites" else "Songs"
             activeTab = AppTab.LIBRARY; openPlayerRequest = null

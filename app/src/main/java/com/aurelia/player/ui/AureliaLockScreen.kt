@@ -358,6 +358,7 @@ private fun LockPlayer(viewModel: PlayerViewModel, onClose: () -> Unit) {
                 }
                 TrackMenu(viewModel)
                 ToastHost()
+                AureliaNoticeBannerHost()
                 DisposableEffect(Unit) {
                     onDispose { menuTrack = null; openedSongInfo = null; openedAlbum = null; openedArtist = null }
                 }

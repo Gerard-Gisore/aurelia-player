@@ -388,6 +388,7 @@ fun AureliaRoot(viewModel: PlayerViewModel) {
             if (downloadsRequest) DownloadsSheet(viewModel) { downloadsRequest = false }
             actionTrack?.let { TrackActionSheet(viewModel, it) { actionTrack = null } }
             ToastHost()
+            AureliaNoticeBannerHost()
             if (sleepSheetRequest) SleepTimerSheet(viewModel) { sleepSheetRequest = false }
             SplashOverlay()
 

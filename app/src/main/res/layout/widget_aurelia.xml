@@ -1,7 +1,280 @@
 <?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/widget_root" android:layout_width="match_parent" android:layout_height="match_parent">
-<ImageView android:id="@+id/widget_bg" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" android:src="@drawable/widget_glass_bg"/>
-<LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:padding="18dp">
-<LinearLayout android:id="@+id/widget_header" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:padding="8dp" android:layout_marginBottom="6dp"><ImageView android:id="@+id/widget_art" android:layout_width="50dp" android:layout_height="50dp" android:scaleType="centerCrop" android:src="@android:drawable/ic_media_play"/><LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:layout_marginStart="10dp" android:orientation="vertical"><TextView android:id="@+id/widget_title" android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end" android:textColor="#FFFFFF" android:textSize="15sp" android:textStyle="bold" android:text="Aurelia"/><TextView android:id="@+id/widget_artist" android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end" android:textColor="#DDFFFFFF" android:textSize="12sp" android:text="Tap to play"/></LinearLayout></LinearLayout><TextView android:id="@+id/widget_lyric" android:gravity="center" android:padding="8dp" android:layout_marginBottom="6dp" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:maxLines="8" android:ellipsize="end" android:textColor="#F2FFFFFF" android:textSize="12sp"/><LinearLayout android:id="@+id/widget_controls" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="6dp"><ImageButton android:id="@+id/widget_prev" android:layout_width="0dp" android:layout_height="34dp" android:layout_weight="1" android:background="@android:color/transparent" android:src="@android:drawable/ic_media_previous" android:tint="#FFFFFF" android:contentDescription="Previous"/><ImageButton android:id="@+id/widget_play_pause" android:layout_width="0dp" android:layout_height="34dp" android:layout_weight="1" android:background="@android:color/transparent" android:src="@android:drawable/ic_media_play" android:tint="#FFFFFF" android:contentDescription="Play or pause"/><ImageButton android:id="@+id/widget_next" android:layout_width="0dp" android:layout_height="34dp" android:layout_weight="1" android:background="@android:color/transparent" android:src="@android:drawable/ic_media_next" android:tint="#FFFFFF" android:contentDescription="Next"/></LinearLayout><LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical"><TextView android:id="@+id/widget_fav" android:layout_width="0dp" android:layout_height="30dp" android:layout_weight="1" android:gravity="center" android:textColor="#FFFFFF" android:textSize="17sp" android:text="♡"/><TextView android:id="@+id/widget_shuffle" android:layout_width="0dp" android:layout_height="30dp" android:layout_weight="1" android:gravity="center" android:textColor="#FFFFFF" android:textSize="17sp" android:text="⇄"/><TextView android:id="@+id/widget_repeat" android:layout_width="0dp" android:layout_height="30dp" android:layout_weight="1" android:gravity="center" android:textColor="#FFFFFF" android:textSize="17sp" android:text="↻"/></LinearLayout><LinearLayout android:id="@+id/widget_tabs" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="6dp"><TextView android:id="@+id/widget_tab_queue" android:layout_width="0dp" android:layout_height="26dp" android:layout_weight="1" android:gravity="center" android:textColor="#FFFFFF" android:textSize="11sp" android:text="Queue"/><TextView android:id="@+id/widget_tab_fav" android:layout_width="0dp" android:layout_height="26dp" android:layout_weight="1" android:gravity="center" android:textColor="#FFFFFF" android:textSize="11sp" android:text="Favorites"/><TextView android:id="@+id/widget_tab_recent" android:layout_width="0dp" android:layout_height="26dp" android:layout_weight="1" android:gravity="center" android:textColor="#FFFFFF" android:textSize="11sp" android:text="Recent"/></LinearLayout><ListView android:id="@+id/widget_list" android:padding="8dp" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:divider="@null"/>
-</LinearLayout>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <!-- Multi-layer 3D refractive Liquid Glass backdrop bitmap (generated dynamically from album art) -->
+    <ImageView
+        android:id="@+id/widget_bg"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="fitXY"
+        android:contentDescription="Liquid Glass Background"
+        android:src="@drawable/widget_glass_bg" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:padding="14dp">
+
+        <!-- Header: Rounded Album Art + Track Meta + Quick Favorite -->
+        <LinearLayout
+            android:id="@+id/widget_header"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:padding="8dp"
+            android:layout_marginBottom="6dp">
+
+            <ImageView
+                android:id="@+id/widget_art"
+                android:layout_width="54dp"
+                android:layout_height="54dp"
+                android:scaleType="centerCrop"
+                android:contentDescription="Album Art"
+                android:src="@android:drawable/ic_media_play" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:layout_marginEnd="6dp"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/widget_badge"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="♪ NOW PLAYING"
+                    android:textColor="#CCFFFFFF"
+                    android:textSize="9sp"
+                    android:textStyle="bold"
+                    android:letterSpacing="0.08"
+                    android:maxLines="1" />
+
+                <TextView
+                    android:id="@+id/widget_title"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:maxLines="1"
+                    android:ellipsize="end"
+                    android:textColor="#FFFFFF"
+                    android:textSize="15sp"
+                    android:textStyle="bold"
+                    android:text="Aurelia Music" />
+
+                <TextView
+                    android:id="@+id/widget_artist"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:maxLines="1"
+                    android:ellipsize="end"
+                    android:textColor="#DDFFFFFF"
+                    android:textSize="11sp"
+                    android:text="Tap to play" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/widget_fav"
+                android:layout_width="34dp"
+                android:layout_height="34dp"
+                android:gravity="center"
+                android:textColor="#FFFFFF"
+                android:textSize="19sp"
+                android:text="♡"
+                android:contentDescription="Favorite" />
+        </LinearLayout>
+
+        <!-- Live Synced Lyrics Glass Card (hidden automatically on compact height) -->
+        <TextView
+            android:id="@+id/widget_lyric"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:paddingTop="7dp"
+            android:paddingBottom="7dp"
+            android:layout_marginBottom="6dp"
+            android:maxLines="5"
+            android:ellipsize="end"
+            android:lineSpacingExtra="2dp"
+            android:textColor="#F5FFFFFF"
+            android:textSize="12sp"
+            android:text="♪ Synced lyrics will appear here" />
+
+        <!-- Primary Transport Controls Glass Bar -->
+        <LinearLayout
+            android:id="@+id/widget_controls"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingTop="3dp"
+            android:paddingBottom="3dp"
+            android:layout_marginBottom="6dp">
+
+            <TextView
+                android:id="@+id/widget_shuffle"
+                android:layout_width="0dp"
+                android:layout_height="34dp"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:textColor="#99FFFFFF"
+                android:textSize="16sp"
+                android:text="⇄"
+                android:contentDescription="Shuffle" />
+
+            <ImageButton
+                android:id="@+id/widget_prev"
+                android:layout_width="0dp"
+                android:layout_height="36dp"
+                android:layout_weight="1"
+                android:background="@android:color/transparent"
+                android:src="@android:drawable/ic_media_previous"
+                android:tint="#FFFFFF"
+                android:contentDescription="Previous" />
+
+            <ImageButton
+                android:id="@+id/widget_play_pause"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_weight="1.2"
+                android:background="@android:color/transparent"
+                android:src="@android:drawable/ic_media_play"
+                android:tint="#FFFFFF"
+                android:contentDescription="Play or pause" />
+
+            <ImageButton
+                android:id="@+id/widget_next"
+                android:layout_width="0dp"
+                android:layout_height="36dp"
+                android:layout_weight="1"
+                android:background="@android:color/transparent"
+                android:src="@android:drawable/ic_media_next"
+                android:tint="#FFFFFF"
+                android:contentDescription="Next" />
+
+            <TextView
+                android:id="@+id/widget_repeat"
+                android:layout_width="0dp"
+                android:layout_height="34dp"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:textColor="#99FFFFFF"
+                android:textSize="16sp"
+                android:text="↻"
+                android:contentDescription="Repeat" />
+        </LinearLayout>
+
+        <!-- Quick Audio Tools Shortcut Strip (hidden on compact height) -->
+        <LinearLayout
+            android:id="@+id/widget_tools"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginBottom="6dp">
+
+            <TextView
+                android:id="@+id/widget_tool_eq"
+                android:layout_width="0dp"
+                android:layout_height="26dp"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:textColor="#EEFFFFFF"
+                android:textSize="10sp"
+                android:textStyle="bold"
+                android:text="≡ EQ" />
+
+            <TextView
+                android:id="@+id/widget_tool_fx"
+                android:layout_width="0dp"
+                android:layout_height="26dp"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:textColor="#EEFFFFFF"
+                android:textSize="10sp"
+                android:textStyle="bold"
+                android:text="✦ FX" />
+
+            <TextView
+                android:id="@+id/widget_tool_playlist"
+                android:layout_width="0dp"
+                android:layout_height="26dp"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:textColor="#EEFFFFFF"
+                android:textSize="10sp"
+                android:textStyle="bold"
+                android:text="♫ +List" />
+
+            <TextView
+                android:id="@+id/widget_tool_lyrics"
+                android:layout_width="0dp"
+                android:layout_height="26dp"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:textColor="#EEFFFFFF"
+                android:textSize="10sp"
+                android:textStyle="bold"
+                android:text="⤢ Full" />
+        </LinearLayout>
+
+        <!-- Expandable Tabs Row (visible on tall/expanded widget sizes) -->
+        <LinearLayout
+            android:id="@+id/widget_tabs"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginBottom="4dp">
+
+            <TextView
+                android:id="@+id/widget_tab_queue"
+                android:layout_width="0dp"
+                android:layout_height="26dp"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:textColor="#FFFFFF"
+                android:textSize="11sp"
+                android:textStyle="bold"
+                android:text="Queue" />
+
+            <TextView
+                android:id="@+id/widget_tab_fav"
+                android:layout_width="0dp"
+                android:layout_height="26dp"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:textColor="#FFFFFF"
+                android:textSize="11sp"
+                android:textStyle="bold"
+                android:text="Favorites" />
+
+            <TextView
+                android:id="@+id/widget_tab_recent"
+                android:layout_width="0dp"
+                android:layout_height="26dp"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:textColor="#FFFFFF"
+                android:textSize="11sp"
+                android:textStyle="bold"
+                android:text="Recent" />
+        </LinearLayout>
+
+        <!-- Scrollable Queue / Favorites / Recent List (visible on tall/expanded widget sizes) -->
+        <ListView
+            android:id="@+id/widget_list"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:padding="4dp"
+            android:divider="@null" />
+    </LinearLayout>
 </FrameLayout>

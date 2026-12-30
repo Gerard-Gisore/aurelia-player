@@ -10,6 +10,7 @@
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
 
@@ -46,7 +47,7 @@
             </intent-filter>
         </service>
 
-        <!-- Liquid Glass Home Screen Widget with Live Synced Lyrics -->
+        <!-- Liquid Glass Home Screen Widget with Live Synced Lyrics & Shortcuts -->
         <receiver
             android:name=".widget.AureliaWidgetProvider"
             android:exported="true">
@@ -55,14 +56,35 @@
                 <action android:name="com.aurelia.player.ACTION_WIDGET_PREV" />
                 <action android:name="com.aurelia.player.ACTION_WIDGET_TOGGLE" />
                 <action android:name="com.aurelia.player.ACTION_WIDGET_NEXT" />
+                <action android:name="com.aurelia.player.ACTION_WIDGET_FAV" />
+                <action android:name="com.aurelia.player.ACTION_WIDGET_SHUFFLE" />
+                <action android:name="com.aurelia.player.ACTION_WIDGET_REPEAT" />
+                <action android:name="com.aurelia.player.TAB_QUEUE" />
+                <action android:name="com.aurelia.player.TAB_FAV" />
+                <action android:name="com.aurelia.player.TAB_RECENT" />
+                <action android:name="com.aurelia.player.PLAY_ITEM" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/aurelia_widget_info" />
         </receiver>
-            <service android:name=".widget.AureliaWidgetQueueService" android:permission="android.permission.BIND_REMOTEVIEWS" android:exported="false" />
-        <receiver android:name=".media.AureliaNotifier" android:exported="false" />
-        <activity android:name=".ui.AureliaLockActivity" android:exported="false" android:excludeFromRecents="true"
-            android:launchMode="singleTask" android:taskAffinity="" />
+
+        <service
+            android:name=".widget.AureliaWidgetQueueService"
+            android:permission="android.permission.BIND_REMOTEVIEWS"
+            android:exported="false" />
+
+        <receiver
+            android:name=".media.AureliaNotifier"
+            android:exported="false" />
+
+        <activity
+            android:name=".ui.AureliaLockActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:taskAffinity="" />
     </application>
 </manifest>

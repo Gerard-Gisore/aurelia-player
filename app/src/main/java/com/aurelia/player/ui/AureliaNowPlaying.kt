@@ -107,6 +107,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import coil.compose.AsyncImage
@@ -243,6 +244,13 @@ fun AureliaNowPlaying(
         )
             LiquidChrome()
         }
+        VerticalStarRatingBar(
+            trackId = track.id,
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .padding(end = 6.dp)
+                .zIndex(5f)
+        )
 
         var related by remember(track.id) { mutableStateOf<List<com.aurelia.player.media.OnlineTrackItem>>(emptyList()) }
         val online by viewModel.isOnline.collectAsState()

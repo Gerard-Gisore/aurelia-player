@@ -129,6 +129,10 @@ fun ConnectedAccountsHomeCard(
     }
 
     LaunchedEffect(Unit) {
+        val savedYt = SpotifyImportManager.loadImportedPlaylists(context)
+        if (savedYt.isNotEmpty()) {
+            playlists = savedYt + playlists.filter { it.source != "youtube" }
+        }
         if (spotifyConnected && playlists.none { it.source == "spotify" }) {
             refreshSpotifyPlaylists()
         }
@@ -230,13 +234,15 @@ fun ConnectedAccountsHomeCard(
                                 ytUrlInput = ""
                                 scope.launch {
                                     loading = true
-                                    val imported = YouTubePlaylistImporter.importPlaylist(url)
+                                    val (imported, reason) = YouTubePlaylistImporter.importPlaylistWithReason(context, url)
                                     loading = false
                                     if (imported != null) {
-                                        playlists = listOf(imported) + playlists.filterNot { it.id == imported.id }
-                                        Toast.makeText(context, "Imported ${imported.trackCount} tracks", Toast.LENGTH_SHORT).show()
+                                        val updated = listOf(imported) + playlists.filterNot { it.id == imported.id }
+                                        playlists = updated
+                                        SpotifyImportManager.saveImportedPlaylists(context, updated)
+                                        Toast.makeText(context, "Imported ${imported.trackCount} tracks from ${imported.name}", Toast.LENGTH_SHORT).show()
                                     } else {
-                                        Toast.makeText(context, "Could not import playlist URL", Toast.LENGTH_LONG).show()
+                                        Toast.makeText(context, reason ?: "Could not import playlist URL", Toast.LENGTH_LONG).show()
                                     }
                                 }
                             }

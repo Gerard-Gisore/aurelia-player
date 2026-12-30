@@ -324,6 +324,7 @@ private fun LockPlayer(viewModel: PlayerViewModel, onClose: () -> Unit) {
     val profile by viewModel.glassProfile.collectAsState()
     val playlists by viewModel.playlists.collectAsState()
     val all by viewModel.allTracks.collectAsState()
+    val sleepMin by viewModel.sleepMinutes.collectAsState()
     var page by remember { mutableStateOf("") }
     val layer = rememberGraphicsLayer()
     BackHandler(page.isNotEmpty()) { page = "" }
@@ -340,31 +341,27 @@ private fun LockPlayer(viewModel: PlayerViewModel, onClose: () -> Unit) {
                     "eq" -> Box(Modifier.fillMaxSize().background(AureliaPalette.backgroundBase)) {
                         EqualizerScreen(viewModel)
                     }
-                    "lists" -> Column(
-                        Modifier.fillMaxSize().background(AureliaPalette.backgroundBase)
-                            .statusBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp)
-                    ) {
-                        playlists.forEach { list ->
-                            Text(
-                                list.name,
-                                color = AureliaPalette.inkPrimary,
-                                fontSize = 18.sp,
-                                modifier = Modifier.fillMaxWidth().clickable {
-                                    val byId = all.associateBy { it.id }
-                                    val songs = list.trackIdsCsv.split(",").mapNotNull { byId[it.toLongOrNull()] }
-                                    if (songs.isNotEmpty()) viewModel.playTrack(songs.first(), songs, replace = true)
-                                    page = ""
-                                }.padding(vertical = 14.dp)
-                            )
-                        }
-                    }
+                    "lists" -> LockPlaylistsScreen(
+                        viewModel = viewModel,
+                        playlists = playlists,
+                        allTracks = all,
+                        onClose = { page = "" }
+                    )
+                }
+                if (sleepSheetRequest) {
+                    LockSleepTimerDialog(
+                        sleepMinutes = sleepMin,
+                        onStartTimer = { min -> viewModel.startSleepTimer(min, finishSong = false, fade = true) },
+                        onCancel = { viewModel.cancelSleepTimer() },
+                        onDismiss = { sleepSheetRequest = false }
+                    )
                 }
                 TrackMenu(viewModel)
                 ToastHost()
                 DisposableEffect(Unit) {
                     onDispose { menuTrack = null; openedSongInfo = null; openedAlbum = null; openedArtist = null }
                 }
-                if (page == "eq" || page == "lists") Box(
+                if (page == "eq") Box(
                     Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp)
                 ) {
                     LiquidGlassCapsule(selected = false, onClick = { page = "" }) {

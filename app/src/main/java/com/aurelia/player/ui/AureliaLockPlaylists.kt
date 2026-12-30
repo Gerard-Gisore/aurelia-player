@@ -23,6 +23,8 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PlaylistAdd
+import androidx.compose.material.icons.rounded.QueuePlayNext
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Icon
@@ -244,6 +246,49 @@ fun LockPlaylistsScreen(
                                 Icon(Icons.Rounded.Shuffle, null, tint = AureliaPalette.inkPrimary, modifier = Modifier.size(17.dp))
                                 Spacer(Modifier.size(6.dp))
                                 Text("Shuffle", color = AureliaPalette.inkPrimary, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        LiquidGlassCard(
+                            modifier = Modifier
+                                .weight(1f)
+                                .liquidTouchRipple(onClick = {
+                                    viewModel.enqueueMultiple(songs, next = true)
+                                    onClose()
+                                }),
+                            cornerRadius = 18.dp
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Rounded.QueuePlayNext, null, tint = AureliaPalette.inkPrimary, modifier = Modifier.size(17.dp))
+                                Spacer(Modifier.size(6.dp))
+                                Text("Play Next", color = AureliaPalette.inkPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            }
+                        }
+                        LiquidGlassCard(
+                            modifier = Modifier
+                                .weight(1f)
+                                .liquidTouchRipple(onClick = {
+                                    viewModel.enqueueMultiple(songs, next = false)
+                                    onClose()
+                                }),
+                            cornerRadius = 18.dp
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Rounded.PlaylistAdd, null, tint = AureliaPalette.inkPrimary, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.size(6.dp))
+                                Text("Add to Queue", color = AureliaPalette.inkPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                             }
                         }
                     }

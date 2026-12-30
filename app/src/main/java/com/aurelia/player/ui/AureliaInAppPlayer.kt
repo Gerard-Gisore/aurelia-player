@@ -85,14 +85,14 @@ fun InAppMediaDialog(
         loading = true
         errorMsg = null
         streamUrl = null
-        val resolved = if (videoMode) {
-            InAppStreamResolver.resolveVideoStream(item.artist, item.title, item.id)
+        val (resolved, reason) = if (videoMode) {
+            InAppStreamResolver.resolveVideoStreamWithReason(context, item.artist, item.title, item.id)
         } else {
-            InAppStreamResolver.resolveAudioStream(item.artist, item.title, item.id)
+            InAppStreamResolver.resolveAudioStreamWithReason(context, item.artist, item.title, item.id)
         }
         loading = false
         if (resolved.isNullOrBlank()) {
-            errorMsg = "Could not resolve an in-app stream right now."
+            errorMsg = reason ?: "Could not resolve an in-app stream right now."
         } else {
             streamUrl = resolved
             exoPlayer.setMediaItem(MediaItem.fromUri(resolved))

@@ -1,5 +1,6 @@
 package com.aurelia.player.media
 
+import android.content.Context
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import kotlinx.coroutines.Dispatchers
@@ -8,7 +9,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Resolves direct playable audio & video stream URLs using Aurelia's bundled youtubedl-android
- * so online tracks and music videos play natively inside Aurelia (ExoPlayer / in-app player)
+ * so online tracks and music videos play natively inside Aurelia (ExoPlayer / PlayerView)
  * without leaving the app.
  */
 object InAppStreamResolver {
@@ -18,42 +19,98 @@ object InAppStreamResolver {
     private val audioCache = ConcurrentHashMap<String, CachedStream>()
     private val videoCache = ConcurrentHashMap<String, CachedStream>()
 
+    @Volatile
+    private var ytDlInitialized = false
+
+    private fun ensureInit(context: Context?) {
+        if (ytDlInitialized || context == null) return
+        synchronized(this) {
+            if (!ytDlInitialized) {
+                runCatching {
+                    YoutubeDL.getInstance().init(context.applicationContext)
+                    ytDlInitialized = true
+                }
+            }
+        }
+    }
+
+    private fun buildTarget(artist: String, title: String, videoIdOrUrl: String): String {
+        val raw = videoIdOrUrl.trim()
+        if (raw.startsWith("http://") || raw.startsWith("https://")) return raw
+        if (raw.startsWith("yt_")) {
+            val id = raw.removePrefix("yt_")
+            if (Regex("^[A-Za-z0-9_-]{11}$").matches(id)) {
+                return "https://www.youtube.com/watch?v=$id"
+            }
+        }
+        if (Regex("^[A-Za-z0-9_-]{11}$").matches(raw)) {
+            return "https://www.youtube.com/watch?v=$raw"
+        }
+        val query = listOf(artist.trim(), title.trim()).filter { it.isNotBlank() }.joinToString(" - ")
+        return "ytsearch1:$query"
+    }
+
+    suspend fun resolveAudioStreamWithReason(
+        context: Context,
+        artist: String,
+        title: String,
+        videoIdOrUrl: String = ""
+    ): Pair<String?, String?> = resolveWithReason(context, artist, title, videoIdOrUrl, video = false)
+
+    suspend fun resolveVideoStreamWithReason(
+        context: Context,
+        artist: String,
+        title: String,
+        videoIdOrUrl: String = ""
+    ): Pair<String?, String?> = resolveWithReason(context, artist, title, videoIdOrUrl, video = true)
+
     suspend fun resolveAudioStream(artist: String, title: String, videoIdOrUrl: String = ""): String? =
-        resolve(artist, title, videoIdOrUrl, video = false)
+        resolveWithReason(null, artist, title, videoIdOrUrl, video = false).first
 
     suspend fun resolveVideoStream(artist: String, title: String, videoIdOrUrl: String = ""): String? =
-        resolve(artist, title, videoIdOrUrl, video = true)
+        resolveWithReason(null, artist, title, videoIdOrUrl, video = true).first
 
-    private suspend fun resolve(
+    private suspend fun resolveWithReason(
+        context: Context?,
         artist: String,
         title: String,
         videoIdOrUrl: String,
         video: Boolean
-    ): String? = withContext(Dispatchers.IO) {
-        val target = when {
-            videoIdOrUrl.startsWith("http") -> videoIdOrUrl
-            videoIdOrUrl.startsWith("yt_") -> "https://www.youtube.com/watch?v=${videoIdOrUrl.removePrefix("yt_")}"
-            videoIdOrUrl.length == 11 -> "https://www.youtube.com/watch?v=$videoIdOrUrl"
-            else -> "ytsearch1:$artist - $title"
-        }
-        val key = "${if (video) "v" else "a"}:$target"
-        val map = if (video) videoCache else audioCache
-        map[key]?.takeIf { it.expiresAtMs > System.currentTimeMillis() }?.let { return@withContext it.url }
+    ): Pair<String?, String?> = withContext(Dispatchers.IO) {
+        val key = "${if (video) "v" else "a"}|${artist.lowercase().trim()}|${title.lowercase().trim()}|${videoIdOrUrl.trim()}"
+        val cache = if (video) videoCache else audioCache
+        val now = System.currentTimeMillis()
+        cache[key]?.let { if (it.expiresAtMs > now) return@withContext it.url to null }
 
-        runCatching {
+        ensureInit(context)
+        val target = buildTarget(artist, title, videoIdOrUrl)
+        val formatSpec = if (video) {
+            "best[ext=mp4][vcodec!=none][acodec!=none]/best[ext=mp4]/best"
+        } else {
+            "bestaudio[ext=m4a]/bestaudio/best"
+        }
+
+        val res = runCatching {
             val request = YoutubeDLRequest(target).apply {
-                addOption("-f", if (video) "best[ext=mp4]/best" else "bestaudio[ext=m4a]/bestaudio")
-                addOption("-g")
+                addOption("--get-url")
                 addOption("--no-playlist")
                 addOption("--no-warnings")
+                addOption("-f", formatSpec)
             }
-            val url = YoutubeDL.getInstance().execute(request).out
-                .lineSequence()
+            val response = YoutubeDL.getInstance().execute(request)
+            response.out.lineSequence()
                 .map { it.trim() }
-                .firstOrNull { it.startsWith("http") }
-                ?: return@withContext null
-            map[key] = CachedStream(url, System.currentTimeMillis() + CACHE_TTL_MS)
-            url
-        }.getOrNull()
+                .firstOrNull { it.startsWith("http://") || it.startsWith("https://") }
+        }
+
+        val url = res.getOrNull()
+        if (!url.isNullOrBlank()) {
+            cache[key] = CachedStream(url, now + CACHE_TTL_MS)
+            url to null
+        } else {
+            val err = res.exceptionOrNull()?.message?.take(120)
+                ?: "No playable stream URL returned."
+            null to err
+        }
     }
 }

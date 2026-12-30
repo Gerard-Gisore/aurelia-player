@@ -944,6 +944,8 @@ class PlayerViewModel @Inject constructor(
         // Only change the persisted on/off toggle on an explicit switch (never when lyrics are still loading).
         if (targetLang == "off") {
             prefs.edit().putBoolean("on", false).apply()
+            com.aurelia.player.widget.WidgetState.translatedLine = ""
+            runCatching { com.aurelia.player.widget.AureliaWidgetProvider.updateAll(getApplication()) }
             translationJob?.cancel()
             translateToken++
             _translatedLyrics.value = emptyList()
@@ -970,6 +972,10 @@ class PlayerViewModel @Inject constructor(
             if (token == translateToken && _currentTrack.value?.id == track.id) {
                 _translatedLyrics.value = result
                 _translatingLyrics.value = false
+                val idx = _currentLyricIndex.value
+                com.aurelia.player.widget.WidgetState.translatedLine =
+                    if (idx in result.indices) result[idx] else result.firstOrNull { it.isNotBlank() }.orEmpty()
+                runCatching { com.aurelia.player.widget.AureliaWidgetProvider.updateAll(getApplication()) }
             }
         }
     }

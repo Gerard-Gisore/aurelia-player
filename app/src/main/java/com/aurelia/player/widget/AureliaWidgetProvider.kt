@@ -46,6 +46,7 @@ object WidgetState {
     var repeat: Int = 0
     var device: String? = null
     var lyricBlock: String = ""
+    var translatedLine: String = ""
     var upNext: String? = null
     var trackUri: String? = null
     var lastArtUri: String? = null
@@ -65,6 +66,7 @@ object WidgetState {
                 .putString("artist", artist)
                 .putString("lyricLine", lyricLine)
                 .putString("lyricBlock", lyricBlock)
+                .putString("translatedLine", translatedLine)
                 .putString("upNext", upNext)
                 .putString("trackUri", trackUri)
                 .putBoolean("favorite", favorite)
@@ -84,6 +86,7 @@ object WidgetState {
             p.getString("artist", null)?.takeIf { it.isNotBlank() }?.let { artist = it }
             p.getString("lyricLine", null)?.let { lyricLine = it }
             p.getString("lyricBlock", null)?.let { lyricBlock = it }
+            p.getString("translatedLine", null)?.let { translatedLine = it }
             upNext = p.getString("upNext", upNext)
             if (trackUri.isNullOrBlank()) trackUri = p.getString("trackUri", null)
             favorite = p.getBoolean("favorite", favorite)
@@ -124,7 +127,20 @@ class AureliaWidgetProvider : AppWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
-        val action = intent.action ?: return
+        val rawAction = intent.action ?: return
+        var action = rawAction
+        if (rawAction == ACTION_ART_TAP) {
+            val prefs = context.getSharedPreferences("aurelia_widget_state", Context.MODE_PRIVATE)
+            val now = System.currentTimeMillis()
+            val last = prefs.getLong("last_art_tap_ms", 0L)
+            if (now - last in 1L..500L) {
+                prefs.edit().putLong("last_art_tap_ms", 0L).apply()
+                action = ACTION_FAV
+            } else {
+                prefs.edit().putLong("last_art_tap_ms", now).apply()
+                return
+            }
+        }
         if (action !in COMMANDS) return
 
         val app = context.applicationContext
@@ -215,6 +231,7 @@ class AureliaWidgetProvider : AppWidgetProvider() {
 
     companion object {
         const val ACTION_FAV = "com.aurelia.player.ACTION_WIDGET_FAV"
+        const val ACTION_ART_TAP = "com.aurelia.player.ACTION_WIDGET_ART_TAP"
         const val ACTION_SHUFFLE = "com.aurelia.player.ACTION_WIDGET_SHUFFLE"
         const val ACTION_REPEAT = "com.aurelia.player.ACTION_WIDGET_REPEAT"
         const val ACTION_PREV = "com.aurelia.player.ACTION_WIDGET_PREV"
@@ -576,11 +593,27 @@ class AureliaWidgetProvider : AppWidgetProvider() {
             views.setTextViewText(R.id.widget_artist, artistText)
 
             val lyricDisplay = if (isExpanded && WidgetState.lyricBlock.isNotBlank()) {
-                WidgetState.lyricBlock + (WidgetState.upNext?.let { "\nUp next: $it" } ?: "")
+                WidgetState.lyricBlock
             } else {
                 WidgetState.lyricLine.ifBlank { "♪ Synced lyrics will appear here" }
             }
             views.setTextViewText(R.id.widget_lyric, lyricDisplay)
+
+            val trLine = WidgetState.translatedLine.trim()
+            if (trLine.isNotEmpty() && !isCompact) {
+                views.setTextViewText(R.id.widget_lyric_tr, trLine)
+                views.setViewVisibility(R.id.widget_lyric_tr, android.view.View.VISIBLE)
+            } else {
+                views.setViewVisibility(R.id.widget_lyric_tr, android.view.View.GONE)
+            }
+
+            val nextUp = WidgetState.upNext?.trim().orEmpty()
+            if (isExpanded && nextUp.isNotEmpty()) {
+                views.setTextViewText(R.id.widget_up_next, "⏭ NEXT: $nextUp")
+                views.setViewVisibility(R.id.widget_up_next, android.view.View.VISIBLE)
+            } else {
+                views.setViewVisibility(R.id.widget_up_next, android.view.View.GONE)
+            }
 
             views.setImageViewResource(
                 R.id.widget_play_pause,
@@ -632,6 +665,17 @@ class AureliaWidgetProvider : AppWidgetProvider() {
             applyAdaptiveGlassTint(views, hsv)
 
             val accentActive = Color.HSVToColor(255, floatArrayOf(hsv[0], minOf(hsv[1], 0.55f), 1f))
+            val titleColor = Color.HSVToColor(255, floatArrayOf(hsv[0], minOf(hsv[1] * 0.20f, 0.14f), 1f))
+            val artistColor = Color.HSVToColor(235, floatArrayOf(hsv[0], minOf(hsv[1] * 0.45f, 0.34f), 0.94f))
+            val trColor = Color.HSVToColor(228, floatArrayOf(hsv[0], minOf(hsv[1] * 0.55f, 0.42f), 0.97f))
+            val upNextHue = (hsv[0] + 42f) % 360f
+            val upNextColor = Color.HSVToColor(255, floatArrayOf(upNextHue, 0.60f, 1f))
+            views.setTextColor(R.id.widget_badge, accentActive)
+            views.setTextColor(R.id.widget_title, titleColor)
+            views.setTextColor(R.id.widget_artist, artistColor)
+            views.setTextColor(R.id.widget_lyric, 0xF7FFFFFF.toInt())
+            views.setTextColor(R.id.widget_lyric_tr, trColor)
+            views.setTextColor(R.id.widget_up_next, upNextColor)
             val accentDim = 0x8CFFFFFF.toInt()
             views.setTextViewText(R.id.widget_fav, if (WidgetState.favorite) "♥" else "♡")
             views.setTextColor(R.id.widget_fav, if (WidgetState.favorite) 0xFFFF72C6.toInt() else accentDim)
@@ -640,7 +684,7 @@ class AureliaWidgetProvider : AppWidgetProvider() {
             views.setTextViewText(R.id.widget_repeat, if (WidgetState.repeat == 1) "↻1" else "↻")
 
             views.setOnClickPendingIntent(R.id.widget_root, open(context, "player", 0))
-            views.setOnClickPendingIntent(R.id.widget_art, open(context, "player", 11))
+            views.setOnClickPendingIntent(R.id.widget_art, pendingBroadcast(context, ACTION_ART_TAP, 11))
             views.setOnClickPendingIntent(R.id.widget_lyric, open(context, "lyrics", 12))
             views.setOnClickPendingIntent(R.id.widget_prev, pendingBroadcast(context, ACTION_PREV, 1))
             views.setOnClickPendingIntent(R.id.widget_play_pause, pendingBroadcast(context, ACTION_TOGGLE, 2))

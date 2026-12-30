@@ -63,6 +63,7 @@
                 <action android:name="com.aurelia.player.ACTION_WIDGET_TOGGLE" />
                 <action android:name="com.aurelia.player.ACTION_WIDGET_NEXT" />
                 <action android:name="com.aurelia.player.ACTION_WIDGET_FAV" />
+                <action android:name="com.aurelia.player.ACTION_WIDGET_ART_TAP" />
                 <action android:name="com.aurelia.player.ACTION_WIDGET_SHUFFLE" />
                 <action android:name="com.aurelia.player.ACTION_WIDGET_REPEAT" />
                 <action android:name="com.aurelia.player.TAB_QUEUE" />

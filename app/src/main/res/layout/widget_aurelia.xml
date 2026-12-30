@@ -54,6 +54,7 @@
 
                 <TextView
                     android:id="@+id/widget_badge"
+                    android:fontFamily="sans-serif-black"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="♪ NOW PLAYING"
@@ -65,6 +66,7 @@
 
                 <TextView
                     android:id="@+id/widget_title"
+                    android:fontFamily="sans-serif-black"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:maxLines="1"
@@ -76,6 +78,7 @@
 
                 <TextView
                     android:id="@+id/widget_artist"
+                    android:fontFamily="sans-serif-medium"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:maxLines="1"
@@ -102,17 +105,52 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center"
+            android:fontFamily="serif"
+            android:textStyle="italic"
             android:paddingStart="10dp"
             android:paddingEnd="10dp"
-            android:paddingTop="6dp"
-            android:paddingBottom="6dp"
-            android:layout_marginBottom="4dp"
-            android:maxLines="4"
+            android:paddingTop="5dp"
+            android:paddingBottom="2dp"
+            android:maxLines="3"
             android:ellipsize="end"
             android:lineSpacingExtra="2dp"
-            android:textColor="#F5FFFFFF"
+            android:textColor="#F7FFFFFF"
             android:textSize="12sp"
             android:text="♪ Synced lyrics will appear here" />
+
+        <TextView
+            android:id="@+id/widget_lyric_tr"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:fontFamily="sans-serif-light"
+            android:textStyle="italic"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:paddingBottom="3dp"
+            android:maxLines="2"
+            android:ellipsize="end"
+            android:textColor="#DCE8FF"
+            android:textSize="10.5sp"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/widget_up_next"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:fontFamily="monospace"
+            android:textStyle="bold"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:paddingTop="1dp"
+            android:paddingBottom="4dp"
+            android:layout_marginBottom="2dp"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:textColor="#A7F3D0"
+            android:textSize="9.5sp"
+            android:visibility="gone" />
 
         <!-- Primary Transport Controls Glass Bar -->
         <LinearLayout

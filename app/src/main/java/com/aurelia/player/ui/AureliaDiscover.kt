@@ -231,6 +231,27 @@ private fun CountrySheet(viewModel: PlayerViewModel, code: String, songs: List<T
     FullScreen(viewModel, onClose) {
         Text("${Countries.flag(code)}  ${Countries.name(code)}", color = AureliaPalette.inkPrimary,
             fontSize = 28.sp, fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold)
+        if (songs.isNotEmpty()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                LiquidGlassCapsule(
+                    selected = true,
+                    onClick = { viewModel.playTrack(songs.first(), songs, replace = true) },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("▶  Play (${songs.size})", color = AureliaPalette.inkPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                }
+                LiquidGlassCapsule(
+                    selected = false,
+                    onClick = {
+                        val mixed = songs.shuffled()
+                        viewModel.playTrack(mixed.first(), mixed, replace = true)
+                    },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("⇄  Shuffle", color = AureliaPalette.inkPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                }
+            }
+        }
         About(history)
         Title("In your library")
         LocalRows(songs, viewModel)

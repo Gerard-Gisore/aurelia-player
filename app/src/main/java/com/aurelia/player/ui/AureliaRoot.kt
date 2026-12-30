@@ -238,12 +238,12 @@ fun AureliaRoot(viewModel: PlayerViewModel) {
         Box(modifier = Modifier.fillMaxSize().background(AureliaPalette.backgroundBase)) {
             Box(Modifier.fillMaxSize().recordBackdrop(backdropLayer)) {
                 AmbientBackdrop(currentTrack = currentTrack, accent = accent, profile = profile)
-                currentTrack?.contentUri?.let { artUri ->
+                currentTrack?.uri?.let { artUri ->
                     coil.compose.AsyncImage(
                         model = com.aurelia.player.media.EmbeddedArtRequest(artUri),
                         contentDescription = null,
                         contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize().let { androidx.compose.ui.draw.blur(it, 22.dp) },
+                        modifier = Modifier.fillMaxSize().blur(22.dp),
                         alpha = if (lightMode) 0.28f else 0.42f
                     )
                     Box(

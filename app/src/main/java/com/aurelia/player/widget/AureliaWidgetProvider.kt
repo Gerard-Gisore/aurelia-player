@@ -32,8 +32,11 @@ import com.aurelia.player.MainActivity
 import com.aurelia.player.R
 import com.aurelia.player.audio.AureliaPlaybackService
 import com.aurelia.player.media.ArtStore
+import java.io.File
+import java.io.FileOutputStream
 
 object WidgetState {
+    @Volatile var loaded: Boolean = false
     var title: String = "Aurelia Music"
     var artist: String = "Tap to play"
     var lyricLine: String = "♪ Synced lyrics will appear here"
@@ -52,20 +55,60 @@ object WidgetState {
     var offsetMs: Long = 0
     var tab: String? = null
     var tabText: String = ""
+
+    private const val PREFS = "aurelia_widget_state"
+
+    fun save(context: Context) {
+        runCatching {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putString("title", title)
+                .putString("artist", artist)
+                .putString("lyricLine", lyricLine)
+                .putString("lyricBlock", lyricBlock)
+                .putString("upNext", upNext)
+                .putString("trackUri", trackUri)
+                .putBoolean("favorite", favorite)
+                .putBoolean("shuffle", shuffle)
+                .putInt("repeat", repeat)
+                .putString("tab", tab)
+                .apply()
+        }
+    }
+
+    fun ensureLoaded(context: Context) {
+        if (loaded && !trackUri.isNullOrBlank()) return
+        loaded = true
+        runCatching {
+            val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            p.getString("title", null)?.takeIf { it.isNotBlank() }?.let { title = it }
+            p.getString("artist", null)?.takeIf { it.isNotBlank() }?.let { artist = it }
+            p.getString("lyricLine", null)?.let { lyricLine = it }
+            p.getString("lyricBlock", null)?.let { lyricBlock = it }
+            upNext = p.getString("upNext", upNext)
+            if (trackUri.isNullOrBlank()) trackUri = p.getString("trackUri", null)
+            favorite = p.getBoolean("favorite", favorite)
+            shuffle = p.getBoolean("shuffle", shuffle)
+            repeat = p.getInt("repeat", repeat)
+            tab = p.getString("tab", tab)
+        }
+    }
 }
 
 @Volatile
 internal var widgetArtistInk = -1
 
 /**
- * 3D Refractive Liquid Glass Home Screen Widget (v3.46.0).
- * - Replaces the old 20x20 pixelated downscale with a smooth multi-pass Stack Blur.
- * - Matches the backdrop bitmap aspect ratio to the widget size so rounded corners stay crisp.
- * - Routes widget buttons to the real in-app screens (eq, fx, playlist, lyrics, player, queue).
+ * 3D Refractive Liquid Glass Home Screen Widget (v3.48.0).
+ * - Persists metadata + rounded cover art + blurred backdrop on disk so artworks NEVER disappear
+ *   after the OS reclaims the app process during inactivity.
+ * - Optimistically updates widget UI immediately on Play/Pause, Favorite, Shuffle, Repeat taps
+ *   before MediaController finishes connecting, eliminating sluggish button lag.
+ * - Uses smooth multi-pass box blur matched to the widget's real aspect ratio.
  */
 class AureliaWidgetProvider : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        WidgetState.ensureLoaded(context)
         ids.forEach { updateSingle(context, manager, it) }
     }
 
@@ -75,6 +118,7 @@ class AureliaWidgetProvider : AppWidgetProvider() {
         id: Int,
         options: Bundle
     ) {
+        WidgetState.ensureLoaded(context)
         updateSingle(context, manager, id)
     }
 
@@ -84,21 +128,67 @@ class AureliaWidgetProvider : AppWidgetProvider() {
         if (action !in COMMANDS) return
 
         val app = context.applicationContext
+        WidgetState.ensureLoaded(app)
+
+        // Optimistic instant UI feedback so buttons feel immediate even after idle sleep
+        when (action) {
+            ACTION_TOGGLE -> {
+                WidgetState.isPlaying = !WidgetState.isPlaying
+                WidgetState.save(app)
+                runCatching { updateAll(app) }
+            }
+            ACTION_FAV -> {
+                WidgetState.favorite = !WidgetState.favorite
+                WidgetState.save(app)
+                runCatching { updateAll(app) }
+            }
+            ACTION_SHUFFLE -> {
+                WidgetState.shuffle = !WidgetState.shuffle
+                WidgetState.save(app)
+                runCatching { updateAll(app) }
+            }
+            ACTION_REPEAT -> {
+                WidgetState.repeat = (WidgetState.repeat + 2) % 3
+                WidgetState.save(app)
+                runCatching { updateAll(app) }
+            }
+            TAB_QUEUE, TAB_FAV, TAB_RECENT -> {
+                WidgetState.tab = if (action == TAB_QUEUE) null else action
+                WidgetState.save(app)
+                runCatching { updateAll(app) }
+            }
+        }
+
         val pending = goAsync()
+        val mainHandler = Handler(Looper.getMainLooper())
         val token = SessionToken(app, ComponentName(app, AureliaPlaybackService::class.java))
         val future = MediaController.Builder(app, token).buildAsync()
         future.addListener({
-            runCatching {
+            try {
                 val c = future.get()
                 when (action) {
                     ACTION_PREV -> c.seekToPrevious()
                     ACTION_NEXT -> c.seekToNext()
-                    ACTION_TOGGLE -> if (c.isPlaying) c.pause() else {
-                        c.prepare()
-                        c.play()
+                    ACTION_TOGGLE -> {
+                        if (c.isPlaying) {
+                            c.pause()
+                            WidgetState.isPlaying = false
+                        } else {
+                            c.prepare()
+                            c.play()
+                            WidgetState.isPlaying = true
+                        }
                     }
-                    ACTION_SHUFFLE -> c.shuffleModeEnabled = !c.shuffleModeEnabled
-                    ACTION_REPEAT -> c.repeatMode = (c.repeatMode + 2) % 3
+                    ACTION_SHUFFLE -> {
+                        val next = !c.shuffleModeEnabled
+                        c.shuffleModeEnabled = next
+                        WidgetState.shuffle = next
+                    }
+                    ACTION_REPEAT -> {
+                        val next = (c.repeatMode + 2) % 3
+                        c.repeatMode = next
+                        WidgetState.repeat = next
+                    }
                     ACTION_FAV -> c.sendCustomCommand(
                         SessionCommand("aurelia.FAVORITE", Bundle.EMPTY),
                         Bundle.EMPTY
@@ -112,11 +202,14 @@ class AureliaWidgetProvider : AppWidgetProvider() {
                         Bundle().apply { putString("tab", action) }
                     )
                 }
+                WidgetState.save(app)
+            } catch (_: Throwable) {
+            } finally {
+                mainHandler.postDelayed({
+                    runCatching { MediaController.releaseFuture(future) }
+                    runCatching { pending.finish() }
+                }, 350L)
             }
-            Handler(Looper.getMainLooper()).postDelayed({
-                runCatching { MediaController.releaseFuture(future) }
-                runCatching { pending.finish() }
-            }, 1500L)
         }, app.mainExecutor)
     }
 
@@ -137,6 +230,21 @@ class AureliaWidgetProvider : AppWidgetProvider() {
             ACTION_PREV, ACTION_TOGGLE, ACTION_NEXT, ACTION_FAV,
             ACTION_SHUFFLE, ACTION_REPEAT, TAB_QUEUE, TAB_FAV, TAB_RECENT, ACTION_PLAY
         )
+
+        private fun artCacheFile(context: Context) = File(context.cacheDir, "aurelia_widget_art.png")
+        private fun bgCacheFile(context: Context) = File(context.cacheDir, "aurelia_widget_bg.png")
+
+        private fun saveBitmapCache(file: File, bmp: Bitmap) {
+            runCatching {
+                FileOutputStream(file).use { out ->
+                    bmp.compress(Bitmap.CompressFormat.PNG, 90, out)
+                }
+            }
+        }
+
+        private fun loadBitmapCache(file: File): Bitmap? =
+            runCatching { if (file.exists() && file.length() > 0L) BitmapFactory.decodeFile(file.path) else null }
+                .getOrNull()
 
         private fun open(context: Context, where: String, code: Int) = PendingIntent.getActivity(
             context,
@@ -202,7 +310,6 @@ class AureliaWidgetProvider : AppWidgetProvider() {
 
             val div = radius * 2 + 1
             repeat(passes) {
-                // Horizontal pass
                 for (y in 0 until h) {
                     val row = y * w
                     var rSum = 0
@@ -226,7 +333,6 @@ class AureliaWidgetProvider : AppWidgetProvider() {
                         bSum += (newC and 0xFF) - (oldC and 0xFF)
                     }
                 }
-                // Vertical pass
                 for (x in 0 until w) {
                     var rSum = 0
                     var gSum = 0
@@ -253,7 +359,6 @@ class AureliaWidgetProvider : AppWidgetProvider() {
             return Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
         }
 
-        /** Center-crop source bitmap to match target aspect ratio so artwork never stretches. */
         private fun centerCrop(source: Bitmap, targetW: Int, targetH: Int): Bitmap {
             val scale = maxOf(targetW.toFloat() / source.width, targetH.toFloat() / source.height)
             val scaledW = maxOf(1, (source.width * scale).toInt())
@@ -264,10 +369,6 @@ class AureliaWidgetProvider : AppWidgetProvider() {
             return Bitmap.createBitmap(scaled, x, y, minOf(targetW, scaledW - x), minOf(targetH, scaledH - y))
         }
 
-        /**
-         * True layered 3D refractive Liquid Glass background with buttery smooth blur
-         * and uniform circular corners matched to the actual widget aspect ratio.
-         */
         private fun liquidGlassBackdrop(art: Bitmap?, accent: Int, width: Int, height: Int): Bitmap {
             val out = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(out)
@@ -283,7 +384,6 @@ class AureliaWidgetProvider : AppWidgetProvider() {
                 canvas.drawRoundRect(3f, 3f, width - 3f, height - 3f, radius, radius, paint)
                 paint.shader = null
 
-                // Rich dark refractive glass scrim for sharp white/tinted text legibility
                 val scrim = Color.argb(
                     188,
                     (Color.red(accent) * 0.22f).toInt(),
@@ -307,7 +407,6 @@ class AureliaWidgetProvider : AppWidgetProvider() {
                 canvas.drawRoundRect(3f, 3f, width - 3f, height - 3f, radius, radius, paint)
             }
 
-            // Internal caustic lens bloom
             paint.shader = RadialGradient(
                 width * 0.25f, height * 0.92f, maxOf(width, height) * 0.55f,
                 intArrayOf(Color.argb(62, Color.red(accent), Color.green(accent), 255), Color.TRANSPARENT),
@@ -322,7 +421,6 @@ class AureliaWidgetProvider : AppWidgetProvider() {
             )
             canvas.drawRoundRect(3f, 3f, width - 3f, height - 3f, radius, radius, paint)
 
-            // Diagonal refractive glass sheen
             paint.shader = LinearGradient(
                 0f, 0f, width * 0.9f, height * 0.52f,
                 intArrayOf(0x00FFFFFF, 0x1DFFFFFF, 0x00FFFFFF),
@@ -331,7 +429,6 @@ class AureliaWidgetProvider : AppWidgetProvider() {
             )
             canvas.drawRoundRect(3f, 3f, width - 3f, height - 3f, radius, radius, paint)
 
-            // Top wet specular highlight streak
             paint.shader = LinearGradient(
                 36f, 0f, width - 36f, 0f,
                 intArrayOf(0x00FFFFFF, 0xC8FFFFFF.toInt(), 0x60B8EAFF, 0x00FFFFFF),
@@ -340,7 +437,6 @@ class AureliaWidgetProvider : AppWidgetProvider() {
             )
             canvas.drawRoundRect(36f, 9f, width - 36f, 14f, 2.5f, 2.5f, paint)
 
-            // Inner chromatic refraction bevel
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = 8f
             paint.shader = LinearGradient(
@@ -350,7 +446,6 @@ class AureliaWidgetProvider : AppWidgetProvider() {
             )
             canvas.drawRoundRect(7f, 7f, width - 7f, height - 7f, radius - 3f, radius - 3f, paint)
 
-            // Crisp metallic outer rim
             paint.strokeWidth = 2.4f
             paint.shader = LinearGradient(
                 0f, 0f, width.toFloat(), height.toFloat(),
@@ -363,6 +458,8 @@ class AureliaWidgetProvider : AppWidgetProvider() {
         }
 
         fun updateAll(context: Context) {
+            WidgetState.ensureLoaded(context)
+            WidgetState.save(context)
             val mgr = AppWidgetManager.getInstance(context)
             val ids = mgr.getAppWidgetIds(ComponentName(context, AureliaWidgetProvider::class.java))
             if (ids.isEmpty()) return
@@ -457,6 +554,7 @@ class AureliaWidgetProvider : AppWidgetProvider() {
         }
 
         private fun updateSingle(context: Context, manager: AppWidgetManager, widgetId: Int) {
+            WidgetState.ensureLoaded(context)
             val views = RemoteViews(context.packageName, R.layout.widget_aurelia)
             val opts = manager.getAppWidgetOptions(widgetId)
             val minWidthDp = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 280).coerceAtLeast(180)
@@ -464,7 +562,6 @@ class AureliaWidgetProvider : AppWidgetProvider() {
             val isCompact = minHeightDp < 140
             val isExpanded = minHeightDp >= 220
 
-            // Compute portrait/landscape backdrop dimensions matching actual widget aspect ratio
             val aspect = minHeightDp.toFloat() / minWidthDp.toFloat()
             val bgW = 360
             val bgH = (bgW * aspect).toInt().coerceIn(220, 560)
@@ -490,15 +587,22 @@ class AureliaWidgetProvider : AppWidgetProvider() {
                 if (WidgetState.isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
             )
 
-            val art = loadArt(context, WidgetState.trackUri) ?: WidgetState.trackUri?.let {
-                runCatching {
-                    BitmapFactory.decodeFile(ArtStore.trackArt(context, it).path)
-                        ?.let { b -> Bitmap.createScaledBitmap(b, 200, 200, true) }
-                }.getOrNull()
-            }
+            // Resolve cover art from memory, embedded/ArtStore, OR disk cache fallback
+            val art = loadArt(context, WidgetState.trackUri)
+                ?: WidgetState.trackUri?.let {
+                    runCatching {
+                        BitmapFactory.decodeFile(ArtStore.trackArt(context, it).path)
+                            ?.let { b -> Bitmap.createScaledBitmap(b, 200, 200, true) }
+                    }.getOrNull()
+                }
+                ?: loadBitmapCache(artCacheFile(context))
 
             if (art != null) {
-                views.setImageViewBitmap(R.id.widget_art, roundedArt(art))
+                val rounded = roundedArt(art)
+                views.setImageViewBitmap(R.id.widget_art, rounded)
+                if (WidgetState.cachedArt == null || WidgetState.lastArtUri != WidgetState.trackUri) {
+                    saveBitmapCache(artCacheFile(context), art)
+                }
             }
 
             if (Build.VERSION.SDK_INT >= 31) {
@@ -516,10 +620,11 @@ class AureliaWidgetProvider : AppWidgetProvider() {
             val bg = if (bgKey == WidgetState.lastBgKey && WidgetState.cachedBg != null) {
                 WidgetState.cachedBg!!
             } else {
-                liquidGlassBackdrop(art, accent, bgW, bgH).also {
-                    WidgetState.lastBgKey = bgKey
-                    WidgetState.cachedBg = it
-                }
+                val generated = liquidGlassBackdrop(art, accent, bgW, bgH)
+                WidgetState.lastBgKey = bgKey
+                WidgetState.cachedBg = generated
+                saveBitmapCache(bgCacheFile(context), generated)
+                generated
             }
             views.setImageViewBitmap(R.id.widget_bg, bg)
 
@@ -544,7 +649,6 @@ class AureliaWidgetProvider : AppWidgetProvider() {
             views.setOnClickPendingIntent(R.id.widget_shuffle, pendingBroadcast(context, ACTION_SHUFFLE, 5))
             views.setOnClickPendingIntent(R.id.widget_repeat, pendingBroadcast(context, ACTION_REPEAT, 6))
 
-            // Audio tools & quick actions -> handled in AureliaRoot.kt
             views.setOnClickPendingIntent(R.id.widget_tool_eq, open(context, "eq", 14))
             views.setOnClickPendingIntent(R.id.widget_tool_fx, open(context, "fx", 15))
             views.setOnClickPendingIntent(R.id.widget_tool_playlist, open(context, "playlist", 16))

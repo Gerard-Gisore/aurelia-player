@@ -64,7 +64,7 @@ internal var widgetArtistInk = -1
  * - Preserves adaptive vivid album-art ink colors (fixed the previous Color.WHITE overwrite bug
  *   and alpha = 0 glass tint bug).
  * - Dynamically adapts between Compact / Medium / Expanded layouts on resize.
- * - Uses AureliaWidgetQueueService to match AndroidManifest.xml.
+ * - Uses AureliaWidgetListService to match AndroidManifest.xml.
  */
 class AureliaWidgetProvider : AppWidgetProvider() {
 
@@ -494,7 +494,7 @@ class AureliaWidgetProvider : AppWidgetProvider() {
             views.setOnClickPendingIntent(R.id.widget_tab_recent, pendingBroadcast(context, TAB_RECENT, 9))
 
             @Suppress("DEPRECATION")
-            views.setRemoteAdapter(R.id.widget_list, Intent(context, AureliaWidgetQueueService::class.java))
+            views.setRemoteAdapter(R.id.widget_list, Intent(context, AureliaWidgetListService::class.java))
             views.setPendingIntentTemplate(
                 R.id.widget_list,
                 PendingIntent.getBroadcast(

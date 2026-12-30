@@ -935,25 +935,42 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
+    private var translationJob: kotlinx.coroutines.Job? = null
+    private var translateToken: Long = 0L
+
     fun translateCurrentLyrics(targetLang: String) {
         val track = _currentTrack.value ?: return
-        getApplication<Application>().getSharedPreferences("aurelia_translate_v1", 0).edit()
-            .putBoolean("on", targetLang != "off").apply()
+        val prefs = getApplication<Application>().getSharedPreferences("aurelia_translate_v1", 0)
+        // Only change the persisted on/off toggle on an explicit switch (never when lyrics are still loading).
+        if (targetLang == "off") {
+            prefs.edit().putBoolean("on", false).apply()
+            translationJob?.cancel()
+            translateToken++
+            _translatedLyrics.value = emptyList()
+            _translatingLyrics.value = false
+            return
+        }
+        prefs.edit().putBoolean("on", true).apply()
         val srcLines = if (_lyricsLines.value.isNotEmpty()) {
             _lyricsLines.value.map { it.text }
         } else {
             _plainLyrics.value?.lines()?.map { it.trim() }?.filter { it.isNotBlank() }.orEmpty()
         }
-        if (srcLines.isEmpty() || targetLang == "off") {
-            _translatedLyrics.value = emptyList()
+        // Always cancel any in-flight request & clear previous song/language immediately.
+        translationJob?.cancel()
+        val token = ++translateToken
+        _translatedLyrics.value = emptyList()
+        if (srcLines.isEmpty()) {
+            _translatingLyrics.value = false
             return
         }
-        viewModelScope.launch {
+        translationJob = viewModelScope.launch {
             _translatingLyrics.value = true
             val result = internetMusicService.translateLyrics(track.id, srcLines, targetLang)
-            // A slow translation must not land on the next song.
-            if (_currentTrack.value?.id == track.id) _translatedLyrics.value = result
-            _translatingLyrics.value = false
+            if (token == translateToken && _currentTrack.value?.id == track.id) {
+                _translatedLyrics.value = result
+                _translatingLyrics.value = false
+            }
         }
     }
 

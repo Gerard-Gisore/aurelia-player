@@ -348,15 +348,38 @@ class InternetMusicService @Inject constructor(
                     (0 until chunks.length()).joinToString("") { chunks.getJSONArray(it).optString(0) }
                 }
         }.getOrNull()
+        val stillMissing = missing()
+        if (stillMissing.isEmpty()) return@withContext out
         if (isOnline()) {
-            // Bigger batches, sent side by side, and saved for offline use as each one arrives.
+            // Fast indexed batches sent in parallel with a collision-free separator.
+            val sep = " ||| "
             kotlinx.coroutines.coroutineScope {
-                missing().chunked(25).map { group ->
+                stillMissing.chunked(30).map { group ->
                     async {
-                        val parts = request(group.joinToString("\n") { lines[it] })?.trimEnd()?.split("\n")
-                        if (parts != null && parts.size == group.size) group.forEachIndexed { n, i -> out[i] = parts[n].trim() }
-                        else group.map { i -> async { request(lines[i])?.let { out[i] = it.trim() } } }.forEach { it.await() }
-                        synchronized(out) { translatePrefs.edit().putString(key, JSONArray(out).toString()).apply() }
+                        if (!isActive) return@async
+                        val joined = group.joinToString(sep) { lines[it] }
+                        val raw = request(joined)
+                        val parts = raw?.split(Regex("\\s*\\|\\|\\|\\s*"))
+                        if (parts != null && parts.size == group.size) {
+                            group.forEachIndexed { n, i -> out[i] = parts[n].trim() }
+                        } else {
+                            // Fall back in small parallel sub-batches instead of 25 slow serial hits
+                            group.chunked(5).map { sub ->
+                                async {
+                                    if (!isActive) return@async
+                                    val subParts = request(sub.joinToString("\n") { lines[it] })?.trimEnd()?.split("\n")
+                                    if (subParts != null && subParts.size == sub.size) {
+                                        sub.forEachIndexed { n, i -> out[i] = subParts[n].trim() }
+                                    } else {
+                                        sub.map { i -> async { if (isActive) request(lines[i])?.let { out[i] = it.trim() } } }
+                                            .forEach { it.await() }
+                                    }
+                                }
+                            }.forEach { it.await() }
+                        }
+                        if (isActive) {
+                            synchronized(out) { translatePrefs.edit().putString(key, JSONArray(out).toString()).apply() }
+                        }
                     }
                 }.forEach { it.await() }
             }

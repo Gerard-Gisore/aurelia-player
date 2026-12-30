@@ -1,6 +1,7 @@
 package com.aurelia.player.media
 
 import kotlinx.coroutines.async
+import kotlinx.coroutines.isActive
 import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager

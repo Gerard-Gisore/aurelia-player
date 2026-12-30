@@ -240,8 +240,11 @@ fun TrackMenu(viewModel: PlayerViewModel) {
             Spacer(Modifier.height(6.dp))
 
             SheetActionRow(Icons.Rounded.PlayArrow, "Play now") { done { val q = viewModel.queue.value; if (q.any { it.id == track.id }) viewModel.playTrack(track, q) else viewModel.playTrack(track) } }
-            SheetActionRow(Icons.Rounded.PlaylistPlay, "Play next") { done { viewModel.enqueue(track, true) } }
-            SheetActionRow(Icons.Rounded.QueueMusic, "Add to queue") { done { viewModel.enqueue(track, false) } }
+            SheetActionRow(Icons.Rounded.PlaylistPlay, "Play next") { done { viewModel.enqueue(track, true); AureliaNotices.success("Playing next: ${track.title}") } }
+            SheetActionRow(Icons.Rounded.QueueMusic, "Add to queue") { done { viewModel.enqueue(track, false); AureliaNotices.success("Added to queue: ${track.title}") } }
+            Spacer(Modifier.height(8.dp))
+            SkipDurationSettingCard()
+            Spacer(Modifier.height(6.dp))
             SheetActionRow(
                 if (track.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                 if (track.isFavorite) "Remove from favorites" else "Add to favorites",

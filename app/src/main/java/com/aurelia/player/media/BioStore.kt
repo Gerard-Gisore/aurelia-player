@@ -11,37 +11,129 @@ private fun getText(url: String): String {
     val con = URL(url).openConnection()
     con.connectTimeout = 10_000
     con.readTimeout = 15_000
-    con.setRequestProperty("User-Agent", "AureliaPlayer/3.11 (Android)")
+    con.setRequestProperty("User-Agent", "AureliaPlayer/3.50 (Android)")
     return con.getInputStream().bufferedReader().use { it.readText() }
 }
 
 private fun norm(s: String) = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD)
     .lowercase().filter { it.isLetterOrDigit() }
 
-/** Wikipedia text that is only accepted when the page really is this artist or album. */
+/**
+ * Wikipedia text that is only accepted when the page really matches this artist, album, or genre.
+ * - Bumped cache store to aurelia_about_v4 to clear previous mismatched entries (e.g. "Rage (music genre)").
+ * - Added explicit alias mapping for composite/slash genres like "Rap/Hip Hop" -> "Hip-hop music".
+ */
 object BioStore {
     private val MUSIC = Regex("(?i)\\b(singer|rapper|songwriter|musician|band|record producer|dj|duo|vocalist|girl group|boy band|musical group)\\b")
     private val ALBUM = Regex("(?i)\\b(album|mixtape|extended play|EP|soundtrack)\\b")
+    private val GENRE = Regex("(?i)\\b(music genre|musical genre|genre of|style of music|musical style|form of music|subgenre)\\b")
     private val AFRICAN = Regex("(?i)(nigeria|ghana|afro|africa|kenya|tanzania|uganda|rwanda|congo|cameroon)")
     const val NONE = "No description found for this one yet."
 
-    /** Query forms: "Name musician", "Album | Artist album". Blocking. */
+    private const val CACHE_PREFS = "aurelia_about_v4"
+
+    private val GENRE_ALIASES = mapOf(
+        "rap/hip hop" to "Hip-hop music",
+        "hip-hop/rap" to "Hip-hop music",
+        "hip hop/rap" to "Hip-hop music",
+        "hip hop" to "Hip-hop music",
+        "hip-hop" to "Hip-hop music",
+        "rap" to "Rapping",
+        "r&b" to "Rhythm and blues",
+        "rnb" to "Rhythm and blues",
+        "r&b/soul" to "Contemporary R&B",
+        "contemporary r&b" to "Contemporary R&B",
+        "afrobeats" to "Afrobeats",
+        "afrobeat" to "Afrobeat",
+        "afro" to "Afrobeats",
+        "amapiano" to "Amapiano",
+        "drill" to "Drill music",
+        "trap" to "Trap music",
+        "pop" to "Pop music",
+        "rock" to "Rock music",
+        "alt rock" to "Alternative rock",
+        "alternative" to "Alternative rock",
+        "indie" to "Indie rock",
+        "jazz" to "Jazz",
+        "reggae" to "Reggae",
+        "dancehall" to "Dancehall",
+        "gospel" to "Gospel music",
+        "christian" to "Christian music",
+        "soul" to "Soul music",
+        "funk" to "Funk",
+        "blues" to "Blues",
+        "country" to "Country music",
+        "latin" to "Latin music",
+        "reggaeton" to "Reggaeton",
+        "classical" to "Classical music",
+        "electronic" to "Electronic music",
+        "electro" to "Electro (music)",
+        "edm" to "Electronic dance music",
+        "house" to "House music",
+        "techno" to "Techno",
+        "dance" to "Dance music",
+        "disco" to "Disco",
+        "metal" to "Heavy metal music",
+        "punk" to "Punk rock",
+        "folk" to "Folk music",
+        "k-pop" to "K-pop",
+        "lo-fi" to "Lo-fi music",
+        "soundtrack" to "Soundtrack"
+    )
+
+    private fun fetchExactTitle(title: String): String? = runCatching {
+        val url = "https://en.wikipedia.org/w/api.php?action=query&format=json&redirects=1" +
+            "&prop=extracts&exintro=1&explaintext=1&titles=" + URLEncoder.encode(title, "UTF-8")
+        val pages = JSONObject(getText(url)).getJSONObject("query").getJSONObject("pages")
+        val key = pages.keys().next()
+        if (key == "-1") return null
+        val page = pages.getJSONObject(key)
+        val extract = page.optString("extract").trim()
+        if (extract.length < 40) return null
+        page.getString("title") + "\n\n" + extract
+    }.getOrNull()
+
+    /** Query forms: "Name musician", "Album | Artist album", "Genre genre". Blocking. */
     fun about(c: Context, query: String, afro: Boolean): String {
-        val prefs = c.getSharedPreferences("aurelia_about_v3", Context.MODE_PRIVATE)
+        val prefs = c.getSharedPreferences(CACHE_PREFS, Context.MODE_PRIVATE)
         prefs.getString(query, null)?.let { return it }
+
         if (query.endsWith(" genre")) {
-            val genre = query.removeSuffix(" genre")
+            val rawGenre = query.removeSuffix(" genre").trim()
+            val lower = rawGenre.lowercase(Locale.ENGLISH)
+            val alias = GENRE_ALIASES[lower]
+                ?: GENRE_ALIASES.entries.firstOrNull { lower == it.key || lower.contains("/") && lower.split("/").any { part -> part.trim() == it.key } }?.value
+
+            val exact = alias?.let { fetchExactTitle(it) }
+            if (exact != null) {
+                prefs.edit().putString(query, exact).apply()
+                return exact
+            }
+
+            // Fallback: verify candidate title & extract genuinely match the requested genre tokens
+            val tokens = rawGenre.split("/", "&", ",", "-", " ")
+                .map { norm(it) }
+                .filter { it.length >= 3 && it != "music" && it != "genre" }
             val text = runCatching {
                 val pages = JSONObject(getText(
                     "https://en.wikipedia.org/w/api.php?action=query&format=json&prop=extracts&exintro=1&explaintext=1" +
-                        "&generator=search&gsrlimit=1&gsrsearch=" + URLEncoder.encode("$genre music genre", "UTF-8")
+                        "&generator=search&gsrlimit=6&gsrsearch=" + URLEncoder.encode("$rawGenre music genre", "UTF-8")
                 )).getJSONObject("query").getJSONObject("pages")
-                val page = pages.getJSONObject(pages.keys().next())
-                page.getString("title") + "\n\n" + page.getString("extract").trim()
+                pages.keys().asSequence()
+                    .map { pages.getJSONObject(it) }
+                    .sortedBy { it.optInt("index") }
+                    .firstOrNull { page ->
+                        val titleNorm = norm(page.optString("title").substringBefore(" ("))
+                        val extract = page.optString("extract")
+                        val matchesTitle = tokens.isEmpty() || tokens.any { titleNorm.contains(it) }
+                        matchesTitle && extract.length >= 40 && GENRE.containsMatchIn(extract.take(450))
+                    }?.let { it.getString("title") + "\n\n" + it.getString("extract").trim() }
             }.getOrNull() ?: return NONE
+
             prefs.edit().putString(query, text).apply()
             return text
         }
+
         val album = query.endsWith(" album")
         val core = query.removeSuffix(" album").removeSuffix(" musician").trim()
         val name = core.substringBefore(" | ").substringBefore("(").substringBefore("[").trim()
@@ -70,7 +162,6 @@ object BioStore {
                 return found
             }
         }
-        // Lesser-known names: try TheAudioDB (public test key), then French Wikipedia.
         val more = audioDb(name, artist, album) ?: french(name, artist, album) ?: return NONE
         prefs.edit().putString(query, more).apply()
         return more
@@ -121,7 +212,6 @@ object Countries {
         if (code.length != 2) "🏳" else code.uppercase().map { String(Character.toChars(0x1F1E6 + (it - 'A'))) }.joinToString("")
     private val tried = java.util.Collections.synchronizedSet(HashSet<String>())
 
-    /** Blank results from earlier runs are tried again once per app start. */
     fun known(artist: String) = norm(main(artist)).let { !codes[it].isNullOrBlank() || it in tried }
 
     private fun audioDbCountry(name: String): String? = runCatching {
@@ -138,14 +228,12 @@ object Countries {
         "Portuguese:PT Australian:AU Brazilian:BR Colombian:CO Mexican:MX Argentine:AR Cuban:CU Japanese:JP Korean:KR Indian:IN")
         .split(" ").associate { it.substringBefore(":").replace("-", " ") to it.substringAfter(":") }
 
-    /** The first nationality named in the biography's opening lines. */
     private fun bioCountry(c: Context, name: String): String? {
         val head = BioStore.about(c, "$name musician", false).takeIf { it != BioStore.NONE }?.substringAfter("\n\n")?.take(250) ?: return null
         return DEMONYMS.entries.mapNotNull { (word, code) -> head.indexOf(word).takeIf { it >= 0 }?.let { it to code } }
             .minByOrNull { it.first }?.second
     }
 
-    /** One request; MusicBrainz allows about one per second. Blocking. */
     fun lookUp(c: Context, artist: String) {
         runCatching {
             val wanted = main(artist)
@@ -162,21 +250,27 @@ object Countries {
     }
 
     fun history(c: Context, code: String): String {
-        val cache = c.getSharedPreferences("aurelia_about_v3", Context.MODE_PRIVATE)
+        val cache = c.getSharedPreferences("aurelia_about_v4", Context.MODE_PRIVATE)
         cache.getString("country_$code", null)?.let { return it }
+        val countryName = name(code)
         return runCatching {
             val pages = JSONObject(getText(
                 "https://en.wikipedia.org/w/api.php?action=query&format=json&prop=extracts&exintro=1&explaintext=1" +
-                    "&generator=search&gsrlimit=1&gsrsearch=" + URLEncoder.encode("Music of ${name(code)}", "UTF-8")
+                    "&generator=search&gsrlimit=4&gsrsearch=" + URLEncoder.encode("Music of $countryName", "UTF-8")
             )).getJSONObject("query").getJSONObject("pages")
-            val text = pages.getJSONObject(pages.keys().next()).getString("extract").trim()
+            val text = pages.keys().asSequence().map { pages.getJSONObject(it) }
+                .sortedBy { it.optInt("index") }
+                .firstOrNull { norm(it.optString("title")).contains(norm(countryName)) }
+                ?.optString("extract")?.trim()
+                ?.takeIf { it.length >= 40 }
+                ?: return "No music story found for $countryName yet."
             cache.edit().putString("country_$code", text).apply()
             text
         }.getOrDefault("Connect to the internet to load this country's music story.")
     }
 }
 
-/** Charts from Deezer, refreshed daily and kept for offline use. */
+/** Charts from Deezer, refreshed twice daily (every 12h) so suggestions stay fresh, kept for offline use. */
 object Charts {
     val GENRES = listOf("All" to 0, "Pop" to 132, "Hip-Hop" to 116, "R&B" to 165, "African" to 2, "Rock" to 152,
         "Dance" to 113, "Latin" to 197, "Reggae" to 144, "Jazz" to 129, "Classical" to 98, "Electro" to 106)
@@ -187,22 +281,24 @@ object Charts {
             artworkUrl = o.optJSONObject("album")?.optString("cover_big"))
     }
 
-    private fun cached(c: Context, key: String, fetch: () -> List<OnlineTrackItem>): List<OnlineTrackItem> {
+    private fun cached(c: Context, key: String, force: Boolean = false, fetch: () -> List<OnlineTrackItem>): List<OnlineTrackItem> {
         val prefs = c.getSharedPreferences("aurelia_charts", Context.MODE_PRIVATE)
         val saved = MixCodec.decode(prefs.getString(key, "[]").orEmpty()).firstOrNull()?.tracks.orEmpty()
-        val today = System.currentTimeMillis() / 86_400_000L
-        if (saved.isNotEmpty() && prefs.getLong("day_$key", 0) == today) return saved
+        val halfDay = System.currentTimeMillis() / 43_200_000L
+        if (!force && saved.isNotEmpty() && prefs.getLong("halfday_$key", 0) == halfDay) return saved
         val fresh = runCatching(fetch).getOrDefault(emptyList())
         if (fresh.isEmpty()) return saved
-        prefs.edit().putString(key, MixCodec.encode(listOf(OnlineMix(key, fresh)))).putLong("day_$key", today).apply()
+        prefs.edit().putString(key, MixCodec.encode(listOf(OnlineMix(key, fresh))))
+            .putLong("halfday_$key", halfDay)
+            .apply()
         return fresh
     }
 
-    fun genre(c: Context, id: Int) = cached(c, "g$id") {
+    fun genre(c: Context, id: Int, force: Boolean = false) = cached(c, "g$id", force) {
         tracks(JSONObject(getText("https://api.deezer.com/chart/$id/tracks?limit=40")).getJSONArray("data"))
     }
 
-    fun country(c: Context, code: String) = cached(c, "c$code") {
+    fun country(c: Context, code: String, force: Boolean = false) = cached(c, "c$code", force) {
         val lists = JSONObject(getText("https://api.deezer.com/search/playlist?limit=1&q=" +
             URLEncoder.encode("Top ${Countries.name(code)}", "UTF-8"))).getJSONArray("data")
         tracks(JSONObject(getText("https://api.deezer.com/playlist/${lists.getJSONObject(0).getLong("id")}/tracks?limit=40"))

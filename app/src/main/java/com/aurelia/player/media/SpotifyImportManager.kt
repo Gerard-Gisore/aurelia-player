@@ -153,8 +153,9 @@ object SpotifyImportManager {
                 val out = ArrayList<OnlineTrackItem>()
                 for (i in 0 until items.length()) {
                     val t = items.optJSONObject(i)?.optJSONObject("track") ?: continue
-                    val id = t.optString("id").ifBlank { continue }
-                    val title = t.optString("name").ifBlank { continue }
+                    val id = t.optString("id")
+                    val title = t.optString("name")
+                    if (id.isBlank() || title.isBlank()) continue
                     val artists = t.optJSONArray("artists")
                     val artist = if (artists != null && artists.length() > 0) {
                         (0 until artists.length()).joinToString(", ") { artists.getJSONObject(it).optString("name") }
@@ -188,8 +189,9 @@ object YouTubePlaylistImporter {
                 val tracks = ArrayList<OnlineTrackItem>()
                 for (i in 0 until entries.length()) {
                     val e = entries.optJSONObject(i) ?: continue
-                    val id = e.optString("id").ifBlank { continue }
-                    val tTitle = e.optString("title").ifBlank { continue }
+                    val id = e.optString("id")
+                    val tTitle = e.optString("title")
+                    if (id.isBlank() || tTitle.isBlank()) continue
                     val uploader = e.optString("uploader").ifBlank {
                         e.optString("channel").ifBlank { "YouTube Music" }
                     }

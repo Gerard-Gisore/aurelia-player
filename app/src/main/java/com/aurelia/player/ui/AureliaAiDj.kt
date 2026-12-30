@@ -75,11 +75,16 @@ fun AiDjScreen(viewModel: PlayerViewModel, onOpenPlayer: () -> Unit) {
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 10.dp)
-    ) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        com.aurelia.player.ui.components.AiAssistantAuraOverlay(
+            active = true,
+            modifier = Modifier.fillMaxSize()
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp, vertical = 10.dp)
+        ) {
         // Header
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -335,5 +340,6 @@ fun AiDjScreen(viewModel: PlayerViewModel, onOpenPlayer: () -> Unit) {
                 )
             }
         }
+    }
     }
 }

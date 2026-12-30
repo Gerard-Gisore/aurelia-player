@@ -23,9 +23,17 @@ class MainActivity : ComponentActivity() {
         viewModel.scanLibrary()
     }
 
+    private fun handleSpotifyCallback(i: android.content.Intent?) {
+        val data = i?.data ?: return
+        if (data.scheme == "aurelia" && data.host == "spotify-callback") {
+            data.getQueryParameter("code")?.let { com.aurelia.player.ui.SpotifyAuthBus.onCallbackCode(it) }
+        }
+    }
+
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         intent.getStringExtra("open")?.let { com.aurelia.player.ui.openPlayerRequest = it }
+        handleSpotifyCallback(intent)
     }
 
     override fun onResume() {
@@ -36,6 +44,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) com.aurelia.player.ui.openPlayerRequest = intent.getStringExtra("open")
+        handleSpotifyCallback(intent)
         enableEdgeToEdge()
         com.aurelia.player.media.Countries.load(this)
 

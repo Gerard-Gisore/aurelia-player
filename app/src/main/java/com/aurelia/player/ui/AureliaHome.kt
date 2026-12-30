@@ -104,6 +104,7 @@ fun HomeScreen(
     val internetLoading by viewModel.internetLoading.collectAsState()
     val isOnline by viewModel.isOnline.collectAsState()
     var openedOnlinePlaylist by remember { mutableStateOf<OnlinePlaylistItem?>(null) }
+    var activeStream by remember { mutableStateOf<Pair<OnlineTrackItem, Boolean>?>(null) }
 
     val hidden = AureliaUiPrefs.hiddenHomeSections
     fun isVisible(s: HomeSection) = s.name !in hidden
@@ -137,6 +138,13 @@ fun HomeScreen(
     if (showRules) SmartRulesDialog(tracks) { showRules = false }
     openedOnlinePlaylist?.let { opl ->
         OnlinePlaylistScreen(playlist = opl, viewModel = viewModel, onClose = { openedOnlinePlaylist = null })
+    }
+    activeStream?.let { (streamItem, startVideo) ->
+        InAppMediaDialog(
+            item = streamItem,
+            initialVideoMode = startVideo,
+            onDismiss = { activeStream = null }
+        )
     }
 
     if (showCustomize) {
@@ -486,7 +494,7 @@ fun HomeScreen(
                                 val local = viewModel.findLocalMatch(ot.artist, ot.title)
                                 OnlineTrackCard(item = ot, inLibrary = local != null) {
                                     if (local != null) { menuTrack = local }
-                                    else InternetMusicService.openInYtDlp(context, ot.artist, ot.title)
+                                    else activeStream = ot to false
                                 }
                             }
                         }
@@ -529,7 +537,7 @@ fun HomeScreen(
                             items(videoSongs, key = { "vid_${it.id}" }) { vid ->
                                 LiquidGlassPanel(
                                     modifier = Modifier.width(184.dp).clickable {
-                                        InternetMusicService.openVideoOnYouTube(context, vid.artist, vid.title, vid.id)
+                                        activeStream = vid to true
                                     },
                                     cornerRadius = 20.dp,
                                     contentPadding = PaddingValues(10.dp),
@@ -560,6 +568,17 @@ fun HomeScreen(
                     }
                 }
             }
+        }
+
+        item {
+            Spacer(Modifier.height(14.dp))
+            ConnectedAccountsHomeCard(
+                viewModel = viewModel,
+                onPlayOnline = { item, video -> activeStream = item to video }
+            )
+            Spacer(Modifier.height(14.dp))
+            EventMixBuilderCard(viewModel = viewModel)
+            Spacer(Modifier.height(18.dp))
         }
 
         // Quick Library Access Tiles

@@ -385,7 +385,7 @@ class AureliaWidgetProvider : AppWidgetProvider() {
                 paint.shader = null
 
                 val scrim = Color.argb(
-                    188,
+                    126,
                     (Color.red(accent) * 0.22f).toInt(),
                     (Color.green(accent) * 0.22f).toInt(),
                     (Color.blue(accent) * 0.30f).toInt()
@@ -394,7 +394,7 @@ class AureliaWidgetProvider : AppWidgetProvider() {
                 canvas.drawRoundRect(3f, 3f, width - 3f, height - 3f, radius, radius, paint)
             } else {
                 fun dim(f: Float) = Color.argb(
-                    236,
+                    178,
                     (Color.red(accent) * f).toInt(),
                     (Color.green(accent) * f).toInt(),
                     (Color.blue(accent) * f).toInt()
@@ -545,8 +545,8 @@ class AureliaWidgetProvider : AppWidgetProvider() {
             }
 
             if (Build.VERSION.SDK_INT >= 31) {
-                val cardGlass = ColorStateList.valueOf(shade(0.65f, 0.28f, 168))
-                val accentGlass = ColorStateList.valueOf(shade(0.72f, 0.34f, 185))
+                val cardGlass = ColorStateList.valueOf(shade(0.65f, 0.24f, 114))
+                val accentGlass = ColorStateList.valueOf(shade(0.72f, 0.30f, 132))
                 listOf(R.id.widget_header, R.id.widget_controls, R.id.widget_tabs, R.id.widget_list)
                     .forEach { views.setColorStateList(it, "setBackgroundTintList", cardGlass) }
                 views.setColorStateList(R.id.widget_lyric, "setBackgroundTintList", accentGlass)

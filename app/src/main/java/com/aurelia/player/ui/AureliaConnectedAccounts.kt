@@ -159,7 +159,7 @@ fun ConnectedAccountsHomeCard(
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                         LiquidGlassCard(
-                            modifier = Modifier.weight(1f).liquidTouchRipple {
+                            modifier = Modifier.weight(1f).liquidTouchRipple(onClick = {
                                 if (clientIdInput.isBlank()) {
                                     Toast.makeText(context, "Enter a Client ID first", Toast.LENGTH_SHORT).show()
                                 } else {
@@ -174,7 +174,7 @@ fun ConnectedAccountsHomeCard(
                                         }
                                     }
                                 }
-                            },
+                            }),
                             cornerRadius = 16.dp
                         ) {
                             Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
@@ -183,12 +183,12 @@ fun ConnectedAccountsHomeCard(
                         }
                         if (spotifyConnected) {
                             LiquidGlassCard(
-                                modifier = Modifier.weight(1f).liquidTouchRipple {
+                                modifier = Modifier.weight(1f).liquidTouchRipple(onClick = {
                                     SpotifyImportManager.disconnect(context)
                                     spotifyConnected = false
                                     playlists = playlists.filter { it.source != "spotify" }
                                     showSpotifyDialog = false
-                                },
+                                }),
                                 cornerRadius = 16.dp
                             ) {
                                 Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
@@ -223,7 +223,7 @@ fun ConnectedAccountsHomeCard(
                         modifier = Modifier.fillMaxWidth()
                     )
                     LiquidGlassCard(
-                        modifier = Modifier.fillMaxWidth().liquidTouchRipple {
+                        modifier = Modifier.fillMaxWidth().liquidTouchRipple(onClick = {
                             val url = ytUrlInput.trim()
                             if (url.isNotBlank()) {
                                 showYoutubeDialog = false
@@ -240,7 +240,7 @@ fun ConnectedAccountsHomeCard(
                                     }
                                 }
                             }
-                        },
+                        }),
                         cornerRadius = 16.dp
                     ) {
                         Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
@@ -343,7 +343,7 @@ fun ConnectedAccountsHomeCard(
 
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 LiquidGlassCard(
-                    modifier = Modifier.weight(1f).liquidTouchRipple { showSpotifyDialog = true },
+                    modifier = Modifier.weight(1f).liquidTouchRipple(onClick = { showSpotifyDialog = true }),
                     cornerRadius = 16.dp
                 ) {
                     Row(
@@ -360,7 +360,7 @@ fun ConnectedAccountsHomeCard(
                     }
                 }
                 LiquidGlassCard(
-                    modifier = Modifier.weight(1f).liquidTouchRipple { showYoutubeDialog = true },
+                    modifier = Modifier.weight(1f).liquidTouchRipple(onClick = { showYoutubeDialog = true }),
                     cornerRadius = 16.dp
                 ) {
                     Row(
@@ -381,7 +381,7 @@ fun ConnectedAccountsHomeCard(
                 ) {
                     items(playlists, key = { it.id }) { pl ->
                         LiquidGlassCard(
-                            modifier = Modifier.width(146.dp).liquidTouchRipple {
+                            modifier = Modifier.width(146.dp).liquidTouchRipple(onClick = {
                                 openedPlaylist = pl
                                 if (pl.tracks.isNotEmpty()) {
                                     openedTracks = pl.tracks
@@ -394,7 +394,7 @@ fun ConnectedAccountsHomeCard(
                                         loadingTracks = false
                                     }
                                 }
-                            },
+                            }),
                             cornerRadius = 18.dp
                         ) {
                             Column(modifier = Modifier.padding(10.dp)) {

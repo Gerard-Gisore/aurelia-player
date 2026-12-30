@@ -195,7 +195,7 @@ fun InAppMediaDialog(
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     LiquidGlassCard(
-                        modifier = Modifier.weight(1f).liquidTouchRipple { videoMode = !videoMode },
+                        modifier = Modifier.weight(1f).liquidTouchRipple(onClick = { videoMode = !videoMode }),
                         cornerRadius = 14.dp
                     ) {
                         Row(
@@ -219,9 +219,9 @@ fun InAppMediaDialog(
                         }
                     }
                     LiquidGlassCard(
-                        modifier = Modifier.weight(1f).liquidTouchRipple {
+                        modifier = Modifier.weight(1f).liquidTouchRipple(onClick = {
                             InternetMusicService.openInYtDlp(context, item.artist, item.title)
-                        },
+                        }),
                         cornerRadius = 14.dp
                     ) {
                         Row(
@@ -236,9 +236,9 @@ fun InAppMediaDialog(
                     }
                     if (errorMsg != null) {
                         LiquidGlassCard(
-                            modifier = Modifier.weight(1f).liquidTouchRipple {
+                            modifier = Modifier.weight(1f).liquidTouchRipple(onClick = {
                                 InternetMusicService.openVideoOnYouTube(context, item.artist, item.title, item.id)
-                            },
+                            }),
                             cornerRadius = 14.dp
                         ) {
                             Row(

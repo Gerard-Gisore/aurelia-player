@@ -192,14 +192,14 @@ fun AureliaRoot(viewModel: PlayerViewModel) {
             openPlayerRequest = "player"
             viewModel.playTrack(mix.first(), mix, replace = true)
         } else if (where == "album" && currentTrack != null) {
-            val all = viewModel.allTracks.value
-            val albumSongs = all.filter { it.album == currentTrack.album && currentTrack.album.isNotBlank() }.ifEmpty { listOf(currentTrack) }
-            widgetSheet = Triple(currentTrack.album.ifBlank { currentTrack.title }, albumSongs, "ALBUM")
+            val t = currentTrack!!
+            val albumSongs = viewModel.allTracks.value.filter { it.album == t.album && t.album.isNotBlank() }.ifEmpty { listOf(t) }
+            widgetSheet = Triple(t.album.ifBlank { t.title }, albumSongs, "ALBUM")
             showNowPlaying = false; showQueue = false; openPlayerRequest = null
         } else if (where == "artist" && currentTrack != null) {
-            val all = viewModel.allTracks.value
-            val artistSongs = all.filter { it.artist.equals(currentTrack.artist, ignoreCase = true) }.ifEmpty { listOf(currentTrack) }
-            widgetSheet = Triple(currentTrack.artist, artistSongs, "ARTIST")
+            val t = currentTrack!!
+            val artistSongs = viewModel.allTracks.value.filter { it.artist.equals(t.artist, ignoreCase = true) }.ifEmpty { listOf(t) }
+            widgetSheet = Triple(t.artist, artistSongs, "ARTIST")
             showNowPlaying = false; showQueue = false; openPlayerRequest = null
         } else if (where != null && currentTrack != null) {
             startWithLyrics = where == "lyrics"

@@ -141,7 +141,12 @@ fun detectEmoMood(track: Track?, isPlaying: Boolean, context: Context? = null): 
             EmoMood.CHILL_SLEEP
         listOf("hip-hop", "hip hop", "rap", "afro", "dance", "edm", "electro", "club", "party", "trap", "amapiano", "pop", "drill").any { it in text } ->
             EmoMood.HYPE_DANCE
-        else -> EmoMood.HEADBOB_GROOVE
+        listOf("whisper", "night", "moon", "dream", "shadow", "dark", "slow").any { it in text } -> EmoMood.LONELY_SIT
+        listOf("fire", "sun", "star", "gold", "crown", "king", "queen", "shine").any { it in text } -> EmoMood.STARSTRUCK_HYPE
+        else -> {
+            val pool = listOf(EmoMood.HYPE_DANCE, EmoMood.HEADBOB_GROOVE, EmoMood.LOVE_GLOW, EmoMood.STARSTRUCK_HYPE, EmoMood.LONELY_SIT, EmoMood.RAINY_BLUE)
+            pool[kotlin.math.abs(track.id.hashCode() + track.title.hashCode()) % pool.size]
+        }
     }
 }
 

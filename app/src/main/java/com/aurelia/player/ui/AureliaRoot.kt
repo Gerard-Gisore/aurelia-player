@@ -205,7 +205,7 @@ fun AureliaRoot(viewModel: PlayerViewModel) {
             showNowPlaying = false; showQueue = false; openPlayerRequest = null
         } else if (where?.startsWith("country:") == true) {
             widgetCountryCode = where.removePrefix("country:").uppercase()
-            showNowPlaying = false; showQueue = false; openPlayerRequest = null
+            openPlayerRequest = null
         } else if (where == "album" && currentTrack != null) {
             val t = currentTrack!!
             val albumSongs = viewModel.allTracks.value.filter { it.album == t.album && t.album.isNotBlank() }.ifEmpty { listOf(t) }

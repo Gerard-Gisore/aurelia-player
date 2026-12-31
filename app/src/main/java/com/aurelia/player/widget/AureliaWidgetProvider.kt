@@ -609,7 +609,7 @@ class AureliaWidgetProvider : AppWidgetProvider() {
             views.setTextViewText(R.id.widget_title, WidgetState.title)
             val artistText = WidgetState.device?.let { "${WidgetState.artist} • $it" } ?: WidgetState.artist
             views.setTextViewText(R.id.widget_artist, artistText)
-            com.aurelia.player.media.Countries.load(context)
+            runCatching { com.aurelia.player.media.Countries.load(context) }
             val flagCode = com.aurelia.player.media.Countries.code(WidgetState.artist)
             if (flagCode.length == 2) {
                 views.setTextViewText(R.id.widget_flag, com.aurelia.player.media.Countries.flag(flagCode))
@@ -618,8 +618,8 @@ class AureliaWidgetProvider : AppWidgetProvider() {
             } else {
                 views.setViewVisibility(R.id.widget_flag, android.view.View.GONE)
             }
-            com.aurelia.player.ui.SongRatings.ensureLoaded(context)
-            val starVal = if (WidgetState.trackId > 0L) com.aurelia.player.ui.SongRatings.get(context, WidgetState.trackId) else 0
+            runCatching { com.aurelia.player.ui.SongRatings.ensureLoaded(context) }
+            val starVal = runCatching { if (WidgetState.trackId > 0L) com.aurelia.player.ui.SongRatings.get(context, WidgetState.trackId) else 0 }.getOrDefault(0)
             if (starVal > 0) {
                 views.setTextViewText(R.id.widget_stars, "★".repeat(starVal.coerceIn(1, 5)))
                 views.setViewVisibility(R.id.widget_stars, android.view.View.VISIBLE)

@@ -172,7 +172,7 @@ fun InAppMediaDialog(
                                         fontSize = 12.sp
                                     )
                                 }
-                                errorMsg != null -> Text(errorMsg.orEmpty(), color = Color(0xFFFFB4B4), fontSize = 12.5.sp)
+                                errorMsg != null -> Text(errorMsg.orEmpty(), color = Color(0xFFFFB4B4), fontSize = 11.5.sp)
                                 else -> AndroidView(
                                     factory = { ctx ->
                                         PlayerView(ctx).apply {
@@ -215,7 +215,7 @@ fun InAppMediaDialog(
                                 maxLines = 1,
                                 softWrap = false,
                                 color = AureliaPalette.inkPrimary,
-                                fontSize = 12.5.sp,
+                                fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Bold
                             )
                         }
@@ -233,7 +233,7 @@ fun InAppMediaDialog(
                         ) {
                             Icon(Icons.Rounded.Download, null, tint = AureliaPalette.inkPrimary, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.size(6.dp))
-                            Text("Download", color = AureliaPalette.inkPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                            Text("Save", color = AureliaPalette.inkPrimary, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                         }
                     }
                     if (errorMsg != null) {
@@ -250,7 +250,7 @@ fun InAppMediaDialog(
                             ) {
                                 Icon(Icons.Rounded.OpenInNew, null, tint = AureliaPalette.inkPrimary, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.size(6.dp))
-                                Text("YouTube", color = AureliaPalette.inkPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                                Text("YT", color = AureliaPalette.inkPrimary, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }

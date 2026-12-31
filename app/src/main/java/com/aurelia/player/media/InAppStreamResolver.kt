@@ -85,9 +85,9 @@ object InAppStreamResolver {
         ensureInit(context)
         val target = buildTarget(artist, title, videoIdOrUrl)
         val formatSpec = if (video) {
-            "best[ext=mp4][vcodec!=none][acodec!=none]/best[ext=mp4]/best"
+            "best[ext=mp4][vcodec!=none][acodec!=none]/best"
         } else {
-            "bestaudio[ext=m4a]/bestaudio/best"
+            "bestaudio/best/best"
         }
 
         val res = runCatching {

@@ -302,7 +302,6 @@ object YtDlpDownloadManager {
             url.contains("v=") || url.contains("youtu.be/") -> addOption("--no-playlist")
         }
         addOption("--extractor-args", "youtube:player_client=android,tv_embedded,ios")
-        addOption("--match-filter", "duration < 600 & title !~ '(?i)(official video|music video|lyric video|live|remix|cover|karaoke|slowed|sped up|reaction|1 hour|compilation)'")
         if (prefs.metadata) {
             addOption("--embed-metadata")
             addCommands(listOf("--replace-in-metadata", "uploader", " - Topic$", ""))

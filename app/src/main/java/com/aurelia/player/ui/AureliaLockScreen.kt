@@ -352,6 +352,7 @@ private fun LockPlayer(viewModel: PlayerViewModel, onClose: () -> Unit) {
                 if (sleepSheetRequest) SleepTimerSheet(viewModel) { sleepSheetRequest = false }
                 TrackMenu(viewModel)
                 ToastHost()
+            InAppEmoOverlay(viewModel)
                 AureliaNoticeBannerHost()
                 DisposableEffect(Unit) {
                     onDispose { menuTrack = null; openedSongInfo = null; openedAlbum = null; openedArtist = null }

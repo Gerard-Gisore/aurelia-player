@@ -199,3 +199,36 @@ fun InlineStarBadge(trackId: Long, modifier: Modifier = Modifier) {
         )
     }
 }
+
+
+@androidx.compose.runtime.Composable
+fun HorizontalStarRatingBar(
+    trackId: Long,
+    modifier: androidx.compose.ui.Modifier = androidx.compose.ui.Modifier
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    androidx.compose.runtime.LaunchedEffect(trackId) { SongRatings.ensureLoaded(context) }
+    val stars = SongRatings.ratings[trackId] ?: SongRatings.get(context, trackId)
+    androidx.compose.foundation.layout.Row(
+        modifier = modifier,
+        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+    ) {
+        for (i in 1..5) {
+            val active = i <= stars
+            androidx.compose.material3.Icon(
+                imageVector = if (active) androidx.compose.material.icons.Icons.Rounded.Star
+                    else androidx.compose.material.icons.Icons.Rounded.StarBorder,
+                contentDescription = "Rate $i stars",
+                tint = if (active) androidx.compose.ui.graphics.Color(0xFFFBBF24)
+                    else AureliaPalette.inkTertiary.copy(alpha = 0.65f),
+                modifier = androidx.compose.ui.Modifier
+                    .size(22.dp)
+                    .clickable {
+                        val next = if (stars == i) 0 else i
+                        SongRatings.set(context, trackId, next)
+                    }
+            )
+        }
+    }
+}

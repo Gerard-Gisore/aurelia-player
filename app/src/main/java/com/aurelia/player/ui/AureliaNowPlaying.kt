@@ -832,7 +832,12 @@ private fun NowPlayingControlsBlock(
                 Icon(Icons.Rounded.SkipNext, "Next", tint = Color(0xFF12336F), modifier = Modifier.size(28.dp))
             }
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
+        HorizontalStarRatingBar(
+            trackId = track.id,
+            modifier = Modifier.align(Alignment.CenterHorizontally)
+        )
+        Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
             LiquidGlassButton(onClick = onShuffle, size = 40.dp) {
                 Icon(

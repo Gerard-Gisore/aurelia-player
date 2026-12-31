@@ -74,15 +74,23 @@ object AureliaPalette {
     val positive: Color = Color(0xFF34D399)
     val warning: Color = Color(0xFFFBBF24)
 
-    // Distinct highlight tokens for headings, controls, lyrics, and queue labels
+    // Distinct highlight tokens for sections, actions, lyrics, queue, playlists, videos, meta & artists
     val accentSection: Color
-        get() = if (lightMode) Color(0xFF1D4ED8) else Color(0xFF93C5FD)
+        get() = if (lightMode) Color(0xFF1D4ED8) else Color(0xFF7DD3FC)
     val accentAction: Color
-        get() = if (lightMode) Color(0xFF4F46E5) else Color(0xFF818CF8)
+        get() = if (lightMode) Color(0xFF4F46E5) else Color(0xFFA5B4FC)
     val accentLyric: Color
-        get() = if (lightMode) Color(0xFF0F172A) else Color(0xFFFFF8EE)
+        get() = if (lightMode) Color(0xFF0F172A) else Color(0xFFFFF4E0)
     val accentQueue: Color
-        get() = if (lightMode) Color(0xFF059669) else Color(0xFF6EE7B7)
+        get() = if (lightMode) Color(0xFF047857) else Color(0xFF6EE7B7)
+    val accentPlaylist: Color
+        get() = if (lightMode) Color(0xFF6D28D9) else Color(0xFFC4B5FD)
+    val accentVideo: Color
+        get() = if (lightMode) Color(0xFFBE123C) else Color(0xFFFDA4AF)
+    val accentMeta: Color
+        get() = if (lightMode) Color(0xFFB45309) else Color(0xFFFCD34D)
+    val accentArtist: Color
+        get() = if (lightMode) Color(0xFF0369A1) else Color(0xFF7DD3FC)
 }
 
 /** 0 means "follow the album artwork". */

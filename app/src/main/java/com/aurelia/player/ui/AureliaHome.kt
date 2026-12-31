@@ -156,7 +156,7 @@ fun HomeScreen(
                 tier = GlassTier.PROMINENT
             ) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Customize Home", color = AureliaPalette.inkPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text("Customize Home", color = AureliaPalette.accentSection, fontFamily = DisplayFont, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
                     Icon(Icons.Rounded.Close, "Close", tint = AureliaPalette.inkSecondary, modifier = Modifier.size(20.dp).clickable { showCustomize = false })
                 }
                 Spacer(Modifier.height(10.dp))
@@ -273,7 +273,7 @@ fun HomeScreen(
         // Daily Mix & Built-in Smart Mixes (rich artwork collage cards instead of plain text dialogs!)
         if (isVisible(HomeSection.DAILY_MIX) && tracks.isNotEmpty()) {
             item {
-                LiquidGlassSectionHeader("Daily Mix & Moods")
+                LiquidGlassSectionHeader("Daily Mix & Moods", accent = AureliaPalette.accentPlaylist)
                 Spacer(Modifier.height(10.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     item {
@@ -330,7 +330,7 @@ fun HomeScreen(
         // Recently Played
         if (isVisible(HomeSection.RECENTLY_PLAYED) && recentlyPlayed.isNotEmpty()) {
             item {
-                LiquidGlassSectionHeader("Recently Played", actionLabel = "All Songs", onAction = { onOpenLibraryTab("Songs") })
+                LiquidGlassSectionHeader("Recently Played", actionLabel = "All Songs", onAction = { onOpenLibraryTab("Songs") }, accent = AureliaPalette.accentSection)
                 Spacer(Modifier.height(10.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(recentlyPlayed, key = { "hp_rp_${it.id}" }) { t ->
@@ -343,7 +343,7 @@ fun HomeScreen(
         // Recently Added
         if (isVisible(HomeSection.RECENTLY_ADDED) && recentlyAdded.isNotEmpty()) {
             item {
-                LiquidGlassSectionHeader("Recently Added", actionLabel = "Library", onAction = { onOpenLibraryTab("Songs") })
+                LiquidGlassSectionHeader("Recently Added", actionLabel = "Library", onAction = { onOpenLibraryTab("Songs") }, accent = AureliaPalette.accentQueue)
                 Spacer(Modifier.height(10.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(recentlyAdded, key = { "hp_ra_${it.id}" }) { t ->
@@ -356,7 +356,7 @@ fun HomeScreen(
         // Favorite Playlists
         if (isVisible(HomeSection.PLAYLISTS) && playlists.isNotEmpty()) {
             item {
-                LiquidGlassSectionHeader("Your Playlists", actionLabel = "See All", onAction = { onOpenLibraryTab("Playlists") })
+                LiquidGlassSectionHeader("Your Playlists", actionLabel = "See All", onAction = { onOpenLibraryTab("Playlists") }, accent = AureliaPalette.accentPlaylist)
                 Spacer(Modifier.height(10.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(playlists.take(10), key = { "hp_pl_${it.id}" }) { pl ->
@@ -384,7 +384,7 @@ fun HomeScreen(
         // Recommended Albums
         if (isVisible(HomeSection.ALBUMS) && topAlbums.isNotEmpty()) {
             item {
-                LiquidGlassSectionHeader("Recommended Albums", actionLabel = "Albums", onAction = { onOpenLibraryTab("Albums") })
+                LiquidGlassSectionHeader("Recommended Albums", actionLabel = "Albums", onAction = { onOpenLibraryTab("Albums") }, accent = AureliaPalette.accentAction)
                 Spacer(Modifier.height(10.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(topAlbums, key = { "hp_alb_${it.key}" }) { (albName, albTracks) ->
@@ -405,7 +405,7 @@ fun HomeScreen(
         // Favorite Artists
         if (isVisible(HomeSection.ARTISTS) && topArtists.isNotEmpty()) {
             item {
-                LiquidGlassSectionHeader("Favorite Artists", actionLabel = "Artists", onAction = { onOpenLibraryTab("Artists") })
+                LiquidGlassSectionHeader("Favorite Artists", actionLabel = "Artists", onAction = { onOpenLibraryTab("Artists") }, accent = AureliaPalette.accentArtist)
                 Spacer(Modifier.height(10.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(topArtists, key = { "hp_art_${it.key}" }) { (artName, artTracks) ->
@@ -487,7 +487,7 @@ fun HomeScreen(
                     }
                 } else {
                     if (trendingSongs.isNotEmpty()) {
-                        Text("Trending Songs", color = AureliaPalette.inkSecondary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text("Trending Songs", color = AureliaPalette.accentVideo, fontFamily = DisplayFont, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.height(8.dp))
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             items(trendingSongs.take(15), key = { "trnd_${it.id}" }) { ot ->
@@ -502,7 +502,7 @@ fun HomeScreen(
                     }
 
                     if (chartPlaylists.isNotEmpty()) {
-                        Text("Top Global & Billboard Playlists", color = AureliaPalette.inkSecondary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text("Top Global & Billboard Playlists", color = AureliaPalette.accentPlaylist, fontFamily = DisplayFont, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.height(8.dp))
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             items(chartPlaylists.take(10), key = { "cpl_${it.id}" }) { pl ->
@@ -521,7 +521,7 @@ fun HomeScreen(
                                         )
                                     }
                                     Spacer(Modifier.height(8.dp))
-                                    Text(pl.title, color = AureliaPalette.inkPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(pl.title, color = AureliaPalette.inkPrimary, fontFamily = BodyFont, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text("${pl.trackCount} tracks • Chart", color = AureliaPalette.inkSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
@@ -531,7 +531,7 @@ fun HomeScreen(
 
                     val videoSongs = (chartTracks + trendingSongs).distinctBy { it.title.lowercase() }.take(12)
                     if (videoSongs.isNotEmpty()) {
-                        Text("Hit Song Videos (YouTube)", color = AureliaPalette.inkSecondary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text("Hit Song Videos (YouTube)", color = AureliaPalette.accentVideo, fontFamily = DisplayFont, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.height(8.dp))
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             items(videoSongs, key = { "vid_${it.id}" }) { vid ->
@@ -560,7 +560,7 @@ fun HomeScreen(
                                         }
                                     }
                                     Spacer(Modifier.height(8.dp))
-                                    Text(vid.title, color = AureliaPalette.inkPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(vid.title, color = AureliaPalette.inkPrimary, fontFamily = BodyFont, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(vid.artist, color = AureliaPalette.inkSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
@@ -584,7 +584,7 @@ fun HomeScreen(
         // Quick Library Access Tiles
         if (isVisible(HomeSection.QUICK_ACCESS)) {
             item {
-                LiquidGlassSectionHeader("Quick Library Access")
+                LiquidGlassSectionHeader("Quick Library Access", accent = AureliaPalette.accentMeta)
                 Spacer(Modifier.height(10.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -626,7 +626,7 @@ private fun HomeTrackCard(track: Track, onClick: () -> Unit) {
     ) {
         ResponsiveTrackArt(track = track, corner = 14)
         Spacer(Modifier.height(8.dp))
-        Text(track.title, color = AureliaPalette.inkPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(track.title, color = AureliaPalette.inkPrimary, fontFamily = BodyFont, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(track.artist, color = AureliaPalette.inkSecondary, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

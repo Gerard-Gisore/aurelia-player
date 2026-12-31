@@ -1,4 +1,6 @@
 package com.aurelia.player.ui.glass
+import com.aurelia.player.ui.BodyFont
+import com.aurelia.player.ui.DisplayFont
 
 import androidx.compose.foundation.border
 import androidx.compose.ui.draw.drawBehind
@@ -292,30 +294,46 @@ fun LiquidGlassSectionHeader(
     title: String,
     modifier: Modifier = Modifier,
     actionLabel: String? = null,
-    onAction: (() -> Unit)? = null
+    onAction: (() -> Unit)? = null,
+    accent: Color = AureliaPalette.accentSection
 ) {
     Row(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Text(
-            text = title,
-            color = AureliaPalette.inkPrimary,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = (-0.2).sp
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(4.dp)
+                    .height(18.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(accent)
+            )
+            Text(
+                text = title,
+                color = AureliaPalette.inkPrimary,
+                fontFamily = DisplayFont,
+                fontSize = 18.5.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = (-0.3).sp
+            )
+        }
         if (actionLabel != null && onAction != null) {
             Text(
                 text = actionLabel,
-                color = LocalAdaptiveAccent.current,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
+                color = AureliaPalette.accentAction,
+                fontFamily = BodyFont,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.Bold,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(50))
+                    .background(AureliaPalette.accentAction.copy(alpha = 0.12f))
                     .clickable(onClick = onAction)
-                    .padding(horizontal = 6.dp, vertical = 4.dp)
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
             )
         }
     }

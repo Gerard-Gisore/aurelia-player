@@ -307,8 +307,9 @@ fun AureliaNowPlaying(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = if (showLyrics) "LYRICS" else "Listen now",
-                        color = AureliaPalette.inkTertiary,
+                        text = if (showLyrics) "LYRICS" else "NOW PLAYING",
+                        fontFamily = MonoFont,
+                        color = if (showLyrics) AureliaPalette.accentLyric else AureliaPalette.accentMeta,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 1.2.sp

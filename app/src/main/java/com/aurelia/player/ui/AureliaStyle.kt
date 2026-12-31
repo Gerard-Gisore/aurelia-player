@@ -33,10 +33,12 @@ val DisplayFont = FontFamily(
         Font(R.font.bricolage, weight = FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w)))
     }
 )
+val BodyFont = FontFamily(Font(R.font.plus_jakarta_sans))
+val EditorialFont = FontFamily.Serif
 val MonoFont = FontFamily(Font(R.font.space_mono))
 
-fun artistInk(): Color = if (lightMode) Color(0xFF1456B8) else Color(0xFF8FD6FF)
-fun activeInk(): Color = if (lightMode) Color(0xFF00775A) else Color(0xFF7FFFD4)
+fun artistInk(): Color = AureliaPalette.accentArtist
+fun activeInk(): Color = AureliaPalette.accentQueue
 
 /** Slow ribbons of light behind the glass, giving it something to bend. */
 @Composable

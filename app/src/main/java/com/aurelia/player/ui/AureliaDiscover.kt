@@ -262,7 +262,7 @@ fun CountriesSection(viewModel: PlayerViewModel) {
 }
 
 @Composable
-private fun CountrySheet(viewModel: PlayerViewModel, code: String, songs: List<Track>, onClose: () -> Unit) {
+fun CountrySheet(viewModel: PlayerViewModel, code: String, songs: List<Track>, onClose: () -> Unit) {
     val context = LocalContext.current.applicationContext
     var history by remember { mutableStateOf("Loading…") }
     var top by remember { mutableStateOf(emptyList<OnlineTrackItem>()) }

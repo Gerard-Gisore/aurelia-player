@@ -833,10 +833,34 @@ private fun NowPlayingControlsBlock(
             }
         }
         Spacer(Modifier.height(8.dp))
-        HorizontalStarRatingBar(
-            trackId = track.id,
-            modifier = Modifier.align(Alignment.CenterHorizontally)
-        )
+        var openCountryCode by remember { mutableStateOf<String?>(null) }
+        val songCountry = com.aurelia.player.media.Countries.code(track.artist)
+        openCountryCode?.let { cc ->
+            val cSongs = viewModel.allTracks.value.filter {
+                com.aurelia.player.media.Countries.code(it.artist).equals(cc, ignoreCase = true)
+            }
+            CountrySheet(viewModel, cc, cSongs) { openCountryCode = null }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            if (songCountry.length == 2) {
+                Text(
+                    text = com.aurelia.player.media.Countries.flag(songCountry),
+                    fontSize = 18.sp,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .clickable { openCountryCode = songCountry }
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            } else {
+                Spacer(Modifier.width(30.dp))
+            }
+            HorizontalStarRatingBar(trackId = track.id)
+            Spacer(Modifier.width(30.dp))
+        }
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
             LiquidGlassButton(onClick = onShuffle, size = 40.dp) {

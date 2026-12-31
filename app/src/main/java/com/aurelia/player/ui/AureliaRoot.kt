@@ -165,6 +165,7 @@ fun AureliaRoot(viewModel: PlayerViewModel) {
     }
     var showNowPlaying by remember { mutableStateOf(false) }
     var startWithLyrics by remember { mutableStateOf(false) }
+    var widgetSheet by remember { mutableStateOf<Triple<String, List<com.aurelia.player.data.Track>, String>?>(null) }
     var showQueue by remember { mutableStateOf(false) }
     var requestedLibraryFilter by remember { mutableStateOf<String?>(null) }
 
@@ -190,6 +191,16 @@ fun AureliaRoot(viewModel: PlayerViewModel) {
             val mix = com.aurelia.player.media.AureliaMoments.tracks(moment, library)
             openPlayerRequest = "player"
             viewModel.playTrack(mix.first(), mix, replace = true)
+        } else if (where == "album" && currentTrack != null) {
+            val all = viewModel.allTracks.value
+            val albumSongs = all.filter { it.album == currentTrack.album && currentTrack.album.isNotBlank() }.ifEmpty { listOf(currentTrack) }
+            widgetSheet = Triple(currentTrack.album.ifBlank { currentTrack.title }, albumSongs, "ALBUM")
+            showNowPlaying = false; showQueue = false; openPlayerRequest = null
+        } else if (where == "artist" && currentTrack != null) {
+            val all = viewModel.allTracks.value
+            val artistSongs = all.filter { it.artist.equals(currentTrack.artist, ignoreCase = true) }.ifEmpty { listOf(currentTrack) }
+            widgetSheet = Triple(currentTrack.artist, artistSongs, "ARTIST")
+            showNowPlaying = false; showQueue = false; openPlayerRequest = null
         } else if (where != null && currentTrack != null) {
             startWithLyrics = where == "lyrics"
             showNowPlaying = true
@@ -203,6 +214,15 @@ fun AureliaRoot(viewModel: PlayerViewModel) {
     }
 
     TrackMenu(viewModel)
+    widgetSheet?.let { (title, list, badge) ->
+        SongListScreen(
+            viewModel = viewModel,
+            name = title,
+            list = list,
+            onClose = { widgetSheet = null },
+            categoryBadge = badge
+        )
+    }
 
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current

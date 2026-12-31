@@ -1079,7 +1079,6 @@ class PlayerViewModel @Inject constructor(
             val prev = statsDao.get(track.id) ?: TrackStatsEntity(track.id)
             statsDao.upsert(prev.copy(isFavorite = !prev.isFavorite))
             if (_currentTrack.value?.id == track.id) _currentTrack.value = track.copy(isFavorite = !prev.isFavorite)
-            AureliaToast.show(if (prev.isFavorite) "Removed from favorites" else "Added to favorites")
         }
     }
 

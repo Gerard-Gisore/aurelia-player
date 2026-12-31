@@ -337,13 +337,39 @@ object Charts {
             if (t.isBlank() || a.isBlank()) null else OnlineTrackItem("it_${o.optLong("trackId")}", t, a, artworkUrl = o.optString("artworkUrl100").replace("100x100bb", "600x600bb").ifBlank { null })
         }
     }.getOrDefault(emptyList())
+    private fun musicBrainzLocalTracks(code: String): List<OnlineTrackItem> = runCatching {
+        val cc = code.uppercase()
+        val url = "https://musicbrainz.org/ws/2/artist/?query=country:$cc&fmt=json&limit=20"
+        val conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+        conn.connectTimeout = 8000; conn.readTimeout = 8000
+        conn.setRequestProperty("User-Agent", "AureliaPlayer/3.70 (https://github.com/Gerard-Gisore/aurelia-player)")
+        val body = conn.inputStream.bufferedReader().use { it.readText() }
+        val artists = JSONObject(body).optJSONArray("artists") ?: return emptyList()
+        val names = (0 until artists.length()).mapNotNull { i ->
+            val o = artists.optJSONObject(i) ?: return@mapNotNull null
+            if (!o.optString("country").equals(cc, ignoreCase = true)) return@mapNotNull null
+            o.optString("name").trim().takeIf { it.length >= 2 }
+        }.distinct().take(12)
+        val out = ArrayList<OnlineTrackItem>()
+        for (artist in names) {
+            val found = runCatching {
+                val q = URLEncoder.encode("artist:\"$artist\"", "UTF-8")
+                tracks(JSONObject(getText("https://api.deezer.com/search/track?limit=3&q=$q")).optJSONArray("data") ?: return@runCatching emptyList())
+            }.getOrDefault(emptyList())
+            out.addAll(found.take(3))
+            if (out.size >= 36) break
+        }
+        out
+    }.getOrDefault(emptyList())
+
     fun country(c: Context, code: String, force: Boolean = false): List<OnlineTrackItem> {
-        val cc = code.uppercase(); val prefs = c.getSharedPreferences("aurelia_charts", Context.MODE_PRIVATE); val key = "c_live_$cc"
+        val cc = code.uppercase(); val prefs = c.getSharedPreferences("aurelia_charts", Context.MODE_PRIVATE); val key = "c_local_$cc"
         val saved = MixCodec.decode(prefs.getString(key, "[]").orEmpty()).firstOrNull()?.tracks.orEmpty()
         val twoH = System.currentTimeMillis() / 7_200_000L
         if (!force && saved.isNotEmpty() && prefs.getLong("t2_$key", 0L) == twoH) return saved
         val n = Countries.name(cc).ifBlank { cc }; val m = LinkedHashMap<String, OnlineTrackItem>()
-        appleRssCountry(cc).forEach { m.putIfAbsent(normKey(it.artist, it.title), it) }
+        musicBrainzLocalTracks(cc).forEach { m.putIfAbsent(normKey(it.artist, it.title), it) }
+        if (m.size < 10) appleRssCountry(cc).forEach { m.putIfAbsent(normKey(it.artist, it.title), it) }
         if (m.size < 25) deezerCountryPlaylists(n).forEach { m.putIfAbsent(normKey(it.artist, it.title), it); if (m.size >= 40) return@forEach }
         if (m.size < 12) itunesFallbackCountry(cc, n).forEach { m.putIfAbsent(normKey(it.artist, it.title), it); if (m.size >= 40) return@forEach }
         val fresh = m.values.take(40).toList(); if (fresh.isEmpty()) return saved

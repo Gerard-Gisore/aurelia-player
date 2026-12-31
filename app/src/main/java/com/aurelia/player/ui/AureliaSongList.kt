@@ -815,6 +815,7 @@ fun AlbumDetailScreen(
                     }
                 }
                 item { Spacer(Modifier.height(18.dp)); RelatedAlbumsRow(artistName, viewModel) }
+                item { Spacer(Modifier.height(12.dp)); SectionExtras(viewModel, tracks) }
                 item { Spacer(Modifier.height(36.dp)) }
             }
         }

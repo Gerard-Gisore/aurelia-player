@@ -37,6 +37,7 @@ import java.io.FileOutputStream
 
 object WidgetState {
     @Volatile var loaded: Boolean = false
+    var trackId: Long = 0L
     var title: String = "Aurelia Music"
     var artist: String = "Tap to play"
     var lyricLine: String = "♪ Synced lyrics will appear here"
@@ -609,7 +610,7 @@ class AureliaWidgetProvider : AppWidgetProvider() {
             val artistText = WidgetState.device?.let { "${WidgetState.artist} • $it" } ?: WidgetState.artist
             views.setTextViewText(R.id.widget_artist, artistText)
             com.aurelia.player.media.Countries.load(context)
-            val flagCode = com.aurelia.player.media.Countries.code(artistText)
+            val flagCode = com.aurelia.player.media.Countries.code(WidgetState.artist)
             if (flagCode.length == 2) {
                 views.setTextViewText(R.id.widget_flag, com.aurelia.player.media.Countries.flag(flagCode))
                 views.setViewVisibility(R.id.widget_flag, android.view.View.VISIBLE)
@@ -618,7 +619,7 @@ class AureliaWidgetProvider : AppWidgetProvider() {
                 views.setViewVisibility(R.id.widget_flag, android.view.View.GONE)
             }
             com.aurelia.player.ui.SongRatings.ensureLoaded(context)
-            val starVal = com.aurelia.player.ui.SongRatings.ratings.entries.firstOrNull()?.value ?: 0
+            val starVal = if (WidgetState.trackId > 0L) com.aurelia.player.ui.SongRatings.get(context, WidgetState.trackId) else 0
             if (starVal > 0) {
                 views.setTextViewText(R.id.widget_stars, "★".repeat(starVal.coerceIn(1, 5)))
                 views.setViewVisibility(R.id.widget_stars, android.view.View.VISIBLE)

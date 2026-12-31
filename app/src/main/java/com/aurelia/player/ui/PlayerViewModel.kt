@@ -545,6 +545,7 @@ class PlayerViewModel @Inject constructor(
         _translatedLyrics.value = emptyList()
         lastSyncedLyric = ""
         WidgetState.lyricBlock = ""
+        com.aurelia.player.widget.WidgetState.trackId = track.id
         WidgetState.title = track.title
         WidgetState.artist = track.artist
         WidgetState.trackUri = track.uri

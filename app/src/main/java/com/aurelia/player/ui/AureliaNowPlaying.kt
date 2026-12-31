@@ -244,9 +244,6 @@ fun AureliaNowPlaying(
         )
             LiquidChrome()
         }
-                .padding(end = 6.dp)
-                .zIndex(5f)
-        )
 
         var related by remember(track.id) { mutableStateOf<List<com.aurelia.player.media.OnlineTrackItem>>(emptyList()) }
         val online by viewModel.isOnline.collectAsState()

@@ -229,6 +229,7 @@ fun AureliaRoot(viewModel: PlayerViewModel) {
     }
 
     TrackMenu(viewModel)
+    InAppEmoOverlay(viewModel)
     widgetStoryTrack?.let { st ->
         StorySheet(viewModel, st) { widgetStoryTrack = null }
     }

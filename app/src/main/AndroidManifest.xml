@@ -92,5 +92,6 @@
             android:launchMode="singleInstance"
             android:showWhenLocked="true"
             android:taskAffinity="" />
+            <service android:name=".overlay.AureliaEmoOverlayService" android:exported="false" />
     </application>
 </manifest>

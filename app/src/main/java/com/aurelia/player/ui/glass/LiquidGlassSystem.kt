@@ -1,4 +1,5 @@
 package com.aurelia.player.ui.glass
+import androidx.compose.foundation.layout.width
 import com.aurelia.player.ui.BodyFont
 import com.aurelia.player.ui.DisplayFont
 

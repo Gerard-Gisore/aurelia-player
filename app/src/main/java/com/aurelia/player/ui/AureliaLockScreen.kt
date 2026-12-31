@@ -349,14 +349,7 @@ private fun LockPlayer(viewModel: PlayerViewModel, onClose: () -> Unit) {
                         onClose = { page = "" }
                     )
                 }
-                if (sleepSheetRequest) {
-                    LockSleepTimerDialog(
-                        sleepMinutes = sleepMin,
-                        onStartTimer = { min -> viewModel.startSleepTimer(min, finishSong = false, fade = true) },
-                        onCancel = { viewModel.cancelSleepTimer() },
-                        onDismiss = { sleepSheetRequest = false }
-                    )
-                }
+                if (sleepSheetRequest) SleepTimerSheet(viewModel) { sleepSheetRequest = false }
                 TrackMenu(viewModel)
                 ToastHost()
                 AureliaNoticeBannerHost()

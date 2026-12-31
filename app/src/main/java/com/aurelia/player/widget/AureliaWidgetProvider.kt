@@ -133,11 +133,28 @@ class AureliaWidgetProvider : AppWidgetProvider() {
             val prefs = context.getSharedPreferences("aurelia_widget_state", Context.MODE_PRIVATE)
             val now = System.currentTimeMillis()
             val last = prefs.getLong("last_art_tap_ms", 0L)
-            if (now - last in 1L..500L) {
+            if (now - last in 1L..420L) {
                 prefs.edit().putLong("last_art_tap_ms", 0L).apply()
                 action = ACTION_FAV
             } else {
                 prefs.edit().putLong("last_art_tap_ms", now).apply()
+                val pendingOpen = goAsync()
+                Handler(Looper.getMainLooper()).postDelayed({
+                    try {
+                        if (prefs.getLong("last_art_tap_ms", 0L) == now) {
+                            prefs.edit().putLong("last_art_tap_ms", 0L).apply()
+                            runCatching {
+                                context.startActivity(
+                                    Intent(context, com.aurelia.player.MainActivity::class.java)
+                                        .putExtra("open", "player")
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                                )
+                            }
+                        }
+                    } finally {
+                        pendingOpen.finish()
+                    }
+                }, 430L)
                 return
             }
         }

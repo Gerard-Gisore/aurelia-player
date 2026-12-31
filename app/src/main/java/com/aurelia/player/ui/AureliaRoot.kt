@@ -165,6 +165,7 @@ fun AureliaRoot(viewModel: PlayerViewModel) {
     }
     var showNowPlaying by remember { mutableStateOf(false) }
     var startWithLyrics by remember { mutableStateOf(false) }
+    var widgetStoryTrack by remember { mutableStateOf<com.aurelia.player.data.Track?>(null) }
     var widgetCountryCode by remember { mutableStateOf<String?>(null) }
     var widgetSheet by remember { mutableStateOf<Triple<String, List<com.aurelia.player.data.Track>, String>?>(null) }
     var showQueue by remember { mutableStateOf(false) }
@@ -192,6 +193,16 @@ fun AureliaRoot(viewModel: PlayerViewModel) {
             val mix = com.aurelia.player.media.AureliaMoments.tracks(moment, library)
             openPlayerRequest = "player"
             viewModel.playTrack(mix.first(), mix, replace = true)
+        } else if (where == "next_story") {
+            val q = viewModel.queue.value
+            val cur = currentTrack
+            val idx = if (cur != null) q.indexOfFirst { it.id == cur.id } else -1
+            widgetStoryTrack = when {
+                idx >= 0 && idx + 1 < q.size -> q[idx + 1]
+                q.isNotEmpty() -> q.first()
+                else -> cur
+            }
+            showNowPlaying = false; showQueue = false; openPlayerRequest = null
         } else if (where?.startsWith("country:") == true) {
             widgetCountryCode = where.removePrefix("country:").uppercase()
             showNowPlaying = false; showQueue = false; openPlayerRequest = null
@@ -218,6 +229,9 @@ fun AureliaRoot(viewModel: PlayerViewModel) {
     }
 
     TrackMenu(viewModel)
+    widgetStoryTrack?.let { st ->
+        StorySheet(viewModel, st) { widgetStoryTrack = null }
+    }
     widgetCountryCode?.let { cc ->
         val cSongs = viewModel.allTracks.value.filter {
             com.aurelia.player.media.Countries.code(it.artist).equals(cc, ignoreCase = true)

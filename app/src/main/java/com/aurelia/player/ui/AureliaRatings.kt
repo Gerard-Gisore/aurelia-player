@@ -1,4 +1,5 @@
 package com.aurelia.player.ui
+import androidx.compose.foundation.clickable
 
 import android.content.Context
 import androidx.compose.animation.core.animateFloatAsState
@@ -217,11 +218,10 @@ fun HorizontalStarRatingBar(
         for (i in 1..5) {
             val active = i <= stars
             androidx.compose.material3.Icon(
-                imageVector = if (active) androidx.compose.material.icons.Icons.Rounded.Star
-                    else androidx.compose.material.icons.Icons.Rounded.StarBorder,
+                imageVector = androidx.compose.material.icons.Icons.Rounded.Star,
                 contentDescription = "Rate $i stars",
                 tint = if (active) androidx.compose.ui.graphics.Color(0xFFFBBF24)
-                    else AureliaPalette.inkTertiary.copy(alpha = 0.65f),
+                    else AureliaPalette.inkTertiary.copy(alpha = 0.28f),
                 modifier = androidx.compose.ui.Modifier
                     .size(22.dp)
                     .clickable {

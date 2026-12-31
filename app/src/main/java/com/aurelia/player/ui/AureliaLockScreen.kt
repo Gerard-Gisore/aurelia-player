@@ -76,7 +76,8 @@ class AureliaLockActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT >= 27) {
             setShowWhenLocked(true)
-            setTurnScreenOn(true)
+            setTurnScreenOn(false)
+            
         } else {
             @Suppress("DEPRECATION")
             window.addFlags(

@@ -952,25 +952,32 @@ class PlayerViewModel @Inject constructor(
             _translatingLyrics.value = false
             return
         }
-        prefs.edit().putBoolean("on", true).apply()
+        prefs.edit().putBoolean("on", true).putString("lang", targetLang).apply()
         val srcLines = if (_lyricsLines.value.isNotEmpty()) {
             _lyricsLines.value.map { it.text }
         } else {
             _plainLyrics.value?.lines()?.map { it.trim() }?.filter { it.isNotBlank() }.orEmpty()
         }
-        // Always cancel any in-flight request & clear previous song/language immediately.
+        // Avoid cancelling an already-running translation for the same track & language when lyrics haven't changed.
+        if (translationJob?.isActive == true && _translatingLyrics.value && srcLines.isNotEmpty() && _translatedLyrics.value.isEmpty()) {
+            return
+        }
         translationJob?.cancel()
         val token = ++translateToken
         _translatedLyrics.value = emptyList()
         if (srcLines.isEmpty()) {
-            _translatingLyrics.value = false
+            _translatingLyrics.value = true
             return
         }
         translationJob = viewModelScope.launch {
             _translatingLyrics.value = true
-            val result = internetMusicService.translateLyrics(track.id, srcLines, targetLang)
+            var result = internetMusicService.translateLyrics(track.id, srcLines, targetLang)
+            if (result.isEmpty() && token == translateToken) {
+                kotlinx.coroutines.delay(900)
+                result = internetMusicService.translateLyrics(track.id, srcLines, targetLang)
+            }
             if (token == translateToken && _currentTrack.value?.id == track.id) {
-                _translatedLyrics.value = result
+                if (result.isNotEmpty()) _translatedLyrics.value = result
                 _translatingLyrics.value = false
                 val curLine = com.aurelia.player.widget.WidgetState.lyricLine.trim()
                 val idx = srcLines.indexOfFirst { it.trim().equals(curLine, ignoreCase = true) }

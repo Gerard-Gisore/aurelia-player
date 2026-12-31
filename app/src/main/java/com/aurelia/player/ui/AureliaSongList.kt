@@ -633,7 +633,7 @@ fun OnlineTrackGlassRow(
             }
         }
         if (!inLibrary) {
-            Text("♫ Listen on Spotify", color = readableAccent(Color(0xFF5CE08A)), fontSize = 11.sp,
+            Text("♫ Preview in app", color = readableAccent(Color(0xFF5CE08A)), fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.clickable { openSpotify() }.padding(vertical = 4.dp))
         }

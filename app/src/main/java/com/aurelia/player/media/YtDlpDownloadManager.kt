@@ -300,8 +300,8 @@ object YtDlpDownloadManager {
             url.contains("/search?") -> addOption("--playlist-items", "1")
             // A watch link means that one track, even if it carries a list= parameter.
             url.contains("v=") || url.contains("youtu.be/") -> addOption("--no-playlist")
-            addOption("--extractor-args", "youtube:player_client=android,tv_embedded,ios")
         }
+        addOption("--extractor-args", "youtube:player_client=android,tv_embedded,ios")
         if (prefs.metadata) {
             addOption("--embed-metadata")
             addCommands(listOf("--replace-in-metadata", "uploader", " - Topic$", ""))

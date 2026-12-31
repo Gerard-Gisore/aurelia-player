@@ -244,10 +244,6 @@ fun AureliaNowPlaying(
         )
             LiquidChrome()
         }
-        VerticalStarRatingBar(
-            trackId = track.id,
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
                 .padding(end = 6.dp)
                 .zIndex(5f)
         )

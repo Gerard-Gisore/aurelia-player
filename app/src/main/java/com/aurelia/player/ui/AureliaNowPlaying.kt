@@ -369,7 +369,16 @@ fun AureliaNowPlaying(
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 menuTrack = track
                             },
-                            gestureToast = gestureToast
+                            gestureToast = gestureToast,
+                            onSeekDeltaSeconds = { deltaSec ->
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                val maxDur = track.durationMs.coerceAtLeast(0L)
+                                val target = (viewModel.positionMs.value + deltaSec * 1000L).let {
+                                    if (maxDur > 0L) it.coerceIn(0L, maxDur) else it.coerceAtLeast(0L)
+                                }
+                                viewModel.seekTo(target)
+                                flashToast(if (deltaSec > 0) "+${deltaSec}s ⏭" else "⏮ ${deltaSec}s")
+                            }
                         )
                     }
                     Column(
@@ -481,7 +490,16 @@ fun AureliaNowPlaying(
                                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                         menuTrack = track
                                     },
-                                    gestureToast = gestureToast
+                                    gestureToast = gestureToast,
+                                    onSeekDeltaSeconds = { deltaSec ->
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        val maxDur = track.durationMs.coerceAtLeast(0L)
+                                        val target = (viewModel.positionMs.value + deltaSec * 1000L).let {
+                                            if (maxDur > 0L) it.coerceIn(0L, maxDur) else it.coerceAtLeast(0L)
+                                        }
+                                        viewModel.seekTo(target)
+                                        flashToast(if (deltaSec > 0) "+${deltaSec}s ⏭" else "⏮ ${deltaSec}s")
+                                    }
                                 )
                             }
 
@@ -630,7 +648,8 @@ private fun ArtworkStage(
     onDragEnd: () -> Unit,
     onDoubleTap: () -> Unit,
     onLongPress: () -> Unit,
-    gestureToast: String?
+    gestureToast: String?,
+    onSeekDeltaSeconds: ((Int) -> Unit)? = null
 ) {
     val animatedOffset by animateFloatAsState(
         targetValue = artDragX,
@@ -658,7 +677,14 @@ private fun ArtworkStage(
             }
             .pointerInput(track.id) {
                 detectTapGestures(
-                    onDoubleTap = { onDoubleTap() },
+                    onDoubleTap = { offset ->
+                        val w = size.width.toFloat().coerceAtLeast(1f)
+                        when {
+                            onSeekDeltaSeconds != null && offset.x < w * 0.30f -> onSeekDeltaSeconds(-SeekPrefs.seconds)
+                            onSeekDeltaSeconds != null && offset.x > w * 0.70f -> onSeekDeltaSeconds(SeekPrefs.seconds)
+                            else -> onDoubleTap()
+                        }
+                    },
                     onLongPress = { onLongPress() }
                 )
             },

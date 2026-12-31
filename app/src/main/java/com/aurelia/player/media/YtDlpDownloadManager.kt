@@ -102,7 +102,7 @@ object YtDlpDownloadManager {
     fun downloadSong(context: Context, artist: String, title: String) {
         val query = listOf(artist, title).filter { it.isNotBlank() }.joinToString(" - ")
         val cleanQ = query.replace(Regex("\\[.*?\\]"), " ").replace(Regex("\\(.*?\\)"), " ").replace(Regex("\\s+"), " ").trim()
-        val url = "ytsearch1:${cleanQ.ifBlank { query }}"
+        val url = "ytsearch1:${cleanQ.ifBlank { query }} topic audio"
         enqueue(context, url, query)
     }
 
@@ -297,11 +297,12 @@ object YtDlpDownloadManager {
         })
         if (f == AudioFormat.MP3) addOption("--audio-quality", "320K")
         when {
-            url.contains("/search?") -> addOption("--playlist-items", "1")
+            url.contains("/search?") || url.startsWith("ytsearch") -> addOption("--playlist-items", "1")
             // A watch link means that one track, even if it carries a list= parameter.
             url.contains("v=") || url.contains("youtu.be/") -> addOption("--no-playlist")
         }
         addOption("--extractor-args", "youtube:player_client=android,tv_embedded,ios")
+        addOption("--match-filter", "duration < 600 & title !~ '(?i)(official video|music video|lyric video|live|remix|cover|karaoke|slowed|sped up|reaction|1 hour|compilation)'")
         if (prefs.metadata) {
             addOption("--embed-metadata")
             addCommands(listOf("--replace-in-metadata", "uploader", " - Topic$", ""))

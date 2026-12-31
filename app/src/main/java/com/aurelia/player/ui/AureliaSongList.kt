@@ -633,9 +633,17 @@ fun OnlineTrackGlassRow(
             }
         }
         if (!inLibrary) {
+            var previewInApp by remember(item.id) { mutableStateOf(false) }
             Text("♫ Preview in app", color = readableAccent(Color(0xFF5CE08A)), fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier.clickable { openSpotify() }.padding(vertical = 4.dp))
+                modifier = Modifier.clickable { previewInApp = true }.padding(vertical = 4.dp))
+            if (previewInApp) {
+                InAppMediaDialog(
+                    item = item,
+                    initialVideoMode = false,
+                    onDismiss = { previewInApp = false }
+                )
+            }
         }
         if (task != null && !inLibrary) {
             Text("${task.status.name.lowercase()} ${task.percent.toInt()}%", color = AureliaPalette.inkSecondary, fontSize = 11.sp)

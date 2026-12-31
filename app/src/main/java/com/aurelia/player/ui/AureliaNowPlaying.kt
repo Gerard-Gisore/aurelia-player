@@ -833,14 +833,29 @@ private fun NowPlayingControlsBlock(
             }
         }
         Spacer(Modifier.height(8.dp))
-        var openCountryCode by remember { mutableStateOf<String?>(null) }
         val songCountry = com.aurelia.player.media.Countries.code(track.artist)
-        openCountryCode?.let { cc ->
-            val cSongs = viewModel.allTracks.value.filter {
-                com.aurelia.player.media.Countries.code(it.artist).equals(cc, ignoreCase = true)
-            }
-            CountrySheet(viewModel, cc, cSongs) { openCountryCode = null }
-        }
+        val flagTransition = androidx.compose.animation.core.rememberInfiniteTransition(label = "flagWind")
+        val flagSway by flagTransition.animateFloat(
+            initialValue = -7f, targetValue = 7f,
+            animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+                animation = androidx.compose.animation.core.tween(1350, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+                repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
+            ), label = "flagSway"
+        )
+        val flagRipple by flagTransition.animateFloat(
+            initialValue = -20f, targetValue = 20f,
+            animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+                animation = androidx.compose.animation.core.tween(920, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+                repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
+            ), label = "flagRipple"
+        )
+        val flagBreath by flagTransition.animateFloat(
+            initialValue = 0.93f, targetValue = 1.05f,
+            animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+                animation = androidx.compose.animation.core.tween(1100, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+                repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
+            ), label = "flagBreath"
+        )
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -849,11 +864,18 @@ private fun NowPlayingControlsBlock(
             if (songCountry.length == 2) {
                 Text(
                     text = com.aurelia.player.media.Countries.flag(songCountry),
-                    fontSize = 18.sp,
+                    fontSize = 20.sp,
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
-                        .clickable { openCountryCode = songCountry }
+                        .clickable { openPlayerRequest = "country:$songCountry" }
                         .padding(horizontal = 6.dp, vertical = 2.dp)
+                        .graphicsLayer {
+                            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
+                            rotationZ = flagSway
+                            rotationY = flagRipple
+                            scaleX = flagBreath
+                            cameraDistance = 10f * density
+                        }
                 )
             } else {
                 Spacer(Modifier.width(30.dp))

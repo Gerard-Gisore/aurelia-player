@@ -358,7 +358,7 @@ fun ConnectedAccountsHomeCard(
                         horizontalArrangement = Arrangement.Center
                     ) {
                         Text(
-                            if (spotifyConnected) "Spotify • Linked" else "Connect Spotify",
+                            if (spotifyConnected) "Spotify ✓" else "Connect",
                             color = if (spotifyConnected) Color(0xFF1DB954) else AureliaPalette.inkPrimary,
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.Bold
@@ -375,7 +375,7 @@ fun ConnectedAccountsHomeCard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Icon(Icons.Rounded.Link, null, tint = AureliaPalette.inkPrimary, modifier = Modifier.size(15.dp))
-                        Text("Import YT List", color = AureliaPalette.inkPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                        Text("YT Import", color = AureliaPalette.inkPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                     }
                 }
             }
@@ -433,5 +433,41 @@ fun ConnectedAccountsHomeCard(
                 )
             }
         }
+    }
+}
+
+
+@androidx.compose.runtime.Composable
+fun SpotifyFreeAccountShelf(
+    onSelectTrack: (com.aurelia.player.media.OnlineTrackItem) -> Unit
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    if (!com.aurelia.player.media.SpotifyImportManager.isConnected(context)) return
+    var liked by remember { mutableStateOf(emptyList<com.aurelia.player.media.OnlineTrackItem>()) }
+    var top by remember { mutableStateOf(emptyList<com.aurelia.player.media.OnlineTrackItem>()) }
+    var recent by remember { mutableStateOf(emptyList<com.aurelia.player.media.OnlineTrackItem>()) }
+    LaunchedEffect(Unit) {
+        liked = com.aurelia.player.media.SpotifyImportManager.fetchLikedTracks(context)
+        top = com.aurelia.player.media.SpotifyImportManager.fetchTopTracks(context)
+        recent = com.aurelia.player.media.SpotifyImportManager.fetchRecentlyPlayed(context)
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+        listOf("Spotify Top Tracks" to top, "Spotify Liked Songs" to liked, "Spotify Recently Played" to recent)
+            .filter { it.second.isNotEmpty() }
+            .forEach { (label, items) ->
+                Text(label, color = AureliaPalette.accentPlaylist, fontFamily = DisplayFont, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(items.size) { i ->
+                        val t = items[i]
+                        Column(
+                            modifier = Modifier.width(126.dp).clickable { onSelectTrack(t) },
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(t.title, color = AureliaPalette.inkPrimary, fontFamily = BodyFont, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(t.artist, color = AureliaPalette.accentArtist, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
     }
 }

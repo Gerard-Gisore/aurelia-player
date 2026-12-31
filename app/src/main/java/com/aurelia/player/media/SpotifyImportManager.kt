@@ -35,7 +35,7 @@ data class ImportedPlaylist(
 object SpotifyImportManager {
     private const val PREFS = "aurelia_connected_accounts"
     const val REDIRECT_URI = "aurelia://spotify-callback"
-    private const val SCOPES = "playlist-read-private playlist-read-collaborative user-library-read"
+    private const val SCOPES = "playlist-read-private user-library-read user-top-read user-read-recently-played playlist-read-collaborative user-library-read"
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS)
@@ -396,4 +396,41 @@ object YouTubePlaylistImporter {
         val listId = extractPlaylistId(url) ?: return@withContext null
         runCatching { fetchViaRss(listId, displayName) }.getOrNull()
     }
+
+    private fun parseSpotifyTrackObj(o: org.json.JSONObject): OnlineTrackItem? {
+        val title = o.optString("name").trim()
+        val id = o.optString("id").trim()
+        val artistsArr = o.optJSONArray("artists")
+        val artist = if (artistsArr != null && artistsArr.length() > 0) {
+            (0 until artistsArr.length()).mapNotNull { artistsArr.optJSONObject(it)?.optString("name")?.takeIf { n -> n.isNotBlank() } }.joinToString(", ")
+        } else ""
+        val art = o.optJSONObject("album")?.optJSONArray("images")?.optJSONObject(0)?.optString("url")?.ifBlank { null }
+        return if (title.isBlank() || artist.isBlank()) null else OnlineTrackItem("sp_${id.ifBlank { title.hashCode().toString() }}", title, artist, artworkUrl = art)
+    }
+
+    private fun getSpotifyJson(token: String, url: String): org.json.JSONObject? = runCatching {
+        val req = okhttp3.Request.Builder().url(url).header("Authorization", "Bearer $token").build()
+        okhttp3.OkHttpClient().newCall(req).execute().use { r ->
+            if (!r.isSuccessful) null else org.json.JSONObject(r.body?.string().orEmpty())
+        }
+    }.getOrNull()
+
+    suspend fun fetchLikedTracks(c: Context): List<OnlineTrackItem> = withContext(Dispatchers.IO) {
+        val token = getAccessToken(c) ?: return@withContext emptyList()
+        val items = getSpotifyJson(token, "https://api.spotify.com/v1/me/tracks?limit=25")?.optJSONArray("items") ?: return@withContext emptyList()
+        (0 until items.length()).mapNotNull { items.optJSONObject(it)?.optJSONObject("track")?.let(::parseSpotifyTrackObj) }
+    }
+
+    suspend fun fetchTopTracks(c: Context): List<OnlineTrackItem> = withContext(Dispatchers.IO) {
+        val token = getAccessToken(c) ?: return@withContext emptyList()
+        val items = getSpotifyJson(token, "https://api.spotify.com/v1/me/top/tracks?limit=20")?.optJSONArray("items") ?: return@withContext emptyList()
+        (0 until items.length()).mapNotNull { items.optJSONObject(it)?.let(::parseSpotifyTrackObj) }
+    }
+
+    suspend fun fetchRecentlyPlayed(c: Context): List<OnlineTrackItem> = withContext(Dispatchers.IO) {
+        val token = getAccessToken(c) ?: return@withContext emptyList()
+        val items = getSpotifyJson(token, "https://api.spotify.com/v1/me/player/recently-played?limit=20")?.optJSONArray("items") ?: return@withContext emptyList()
+        (0 until items.length()).mapNotNull { items.optJSONObject(it)?.optJSONObject("track")?.let(::parseSpotifyTrackObj) }
+    }
+
 }

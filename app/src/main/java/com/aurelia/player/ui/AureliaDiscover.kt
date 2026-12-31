@@ -1,4 +1,11 @@
 package com.aurelia.player.ui
+import com.aurelia.player.ui.glass.LiquidGlassSectionHeader
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Spacer
 
 import androidx.compose.foundation.combinedClickable
 import android.content.ContentValues
@@ -189,31 +196,66 @@ fun CountriesSection(viewModel: PlayerViewModel) {
     val online by viewModel.isOnline.collectAsState()
     var found by remember { mutableIntStateOf(0) }
     var opened by remember { mutableStateOf<String?>(null) }
+    var q by remember { mutableStateOf("") }
+    var region by remember { mutableStateOf("All") }
+    var limit by remember { mutableIntStateOf(24) }
+    val regions = remember { listOf("All", "Africa", "Europe", "Americas", "Asia", "Oceania") }
     LaunchedEffect(tracks.size, online) {
         Countries.load(context)
         if (online) tracks.map { it.artist }.distinct().filterNot { Countries.known(it) }.forEach {
-            withContext(Dispatchers.IO) { Countries.lookUp(context, it) }
-            found++
-            delay(1100)
+            withContext(Dispatchers.IO) { Countries.lookUp(context, it) }; found++; delay(1100)
         }
     }
     val groups = remember(tracks, found) {
         tracks.groupBy { Countries.code(it.artist) }.filterKeys { it.isNotBlank() }.entries.sortedByDescending { it.value.size }
     }
-    opened?.let { code -> CountrySheet(viewModel, code, groups.firstOrNull { it.key == code }?.value.orEmpty()) { opened = null } }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (groups.isEmpty()) Text("Finding where your artists are from. This needs the internet the first time.",
-            color = AureliaPalette.inkSecondary, fontSize = 13.sp)
-        groups.chunked(2).forEach { pair ->
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                pair.forEach { (code, songs) ->
-                    LiquidGlassPanel(Modifier.weight(1f).clickable { opened = code }, tier = GlassTier.SURFACE) {
-                        Text(Countries.flag(code), fontSize = 52.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
-                        Text(Countries.name(code), color = AureliaPalette.inkPrimary, fontWeight = FontWeight.Bold, maxLines = 1)
-                        Text("${songs.size} songs", color = AureliaPalette.inkSecondary, fontSize = 12.sp)
-                    }
+    val libCodes = remember(groups) { groups.map { it.key.uppercase() }.toSet() }
+    val allWorld = remember { Countries.allWorldCodes() }
+    val explore = remember(allWorld, libCodes, q, region) {
+        val ql = q.trim().lowercase()
+        allWorld.filter { c -> c !in libCodes && (region == "All" || Countries.regionOf(c) == region) &&
+            (ql.isBlank() || Countries.name(c).lowercase().contains(ql) || c.lowercase() == ql) }
+    }
+    opened?.let { code -> CountrySheet(viewModel, code, groups.firstOrNull { it.key.equals(code, true) }?.value.orEmpty()) { opened = null } }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (groups.isNotEmpty()) {
+            LiquidGlassSectionHeader("Your Library Countries", accent = AureliaPalette.accentSection)
+            groups.chunked(2).forEach { pair ->
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    pair.forEach { (code, songs) ->
+                        LiquidGlassPanel(Modifier.weight(1f).clickable { opened = code }, tier = GlassTier.SURFACE) {
+                            Text(Countries.flag(code), fontSize = 48.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+                            Text(Countries.name(code), color = AureliaPalette.inkPrimary, fontFamily = BodyFont, fontWeight = FontWeight.Bold, maxLines = 1)
+                            Text("${songs.size} songs", color = AureliaPalette.accentQueue, fontFamily = MonoFont, fontSize = 11.sp)
+                        }
+                    }; if (pair.size == 1) Spacer(Modifier.weight(1f))
                 }
-                if (pair.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+        LiquidGlassSectionHeader("Explore Worldwide (${explore.size})", accent = AureliaPalette.accentMeta)
+        OutlinedTextField(q, { q = it }, singleLine = true, placeholder = { Text("Search any country…", fontFamily = BodyFont, fontSize = 13.sp) }, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth())
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(regions) { r ->
+                LiquidGlassCapsule(selected = region == r, onClick = { region = r; limit = 24 }) {
+                    Text(r, color = if (region == r) AureliaPalette.accentAction else AureliaPalette.inkPrimary, fontFamily = BodyFont, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+        val shown = if (q.isNotBlank()) explore else explore.take(limit)
+        shown.chunked(2).forEach { pair ->
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                pair.forEach { code ->
+                    LiquidGlassPanel(Modifier.weight(1f).clickable { opened = code }, tier = GlassTier.SURFACE) {
+                        Text(Countries.flag(code), fontSize = 44.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+                        Text(Countries.name(code), color = AureliaPalette.inkPrimary, fontFamily = BodyFont, fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text("Explore · ${Countries.regionOf(code)}", color = AureliaPalette.accentMeta, fontFamily = MonoFont, fontSize = 10.5.sp, maxLines = 1)
+                    }
+                }; if (pair.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+        if (q.isBlank() && explore.size > limit) {
+            LiquidGlassCapsule(selected = false, onClick = { limit += 36 }, modifier = Modifier.fillMaxWidth()) {
+                Text("Show more countries (${explore.size - limit} left)", color = AureliaPalette.accentAction, fontFamily = BodyFont, fontWeight = FontWeight.Bold, fontSize = 13.sp)
             }
         }
     }
@@ -224,41 +266,37 @@ private fun CountrySheet(viewModel: PlayerViewModel, code: String, songs: List<T
     val context = LocalContext.current.applicationContext
     var history by remember { mutableStateOf("Loading…") }
     var top by remember { mutableStateOf(emptyList<OnlineTrackItem>()) }
-    LaunchedEffect(code) {
-        history = withContext(Dispatchers.IO) { Countries.history(context, code) }
-        top = withContext(Dispatchers.IO) { Charts.country(context, code) }
+    var tick by remember { mutableIntStateOf(0) }
+    var loading by remember { mutableStateOf(false) }
+    LaunchedEffect(code, tick) {
+        if (tick == 0) history = withContext(Dispatchers.IO) { Countries.history(context, code) }
+        loading = true; top = withContext(Dispatchers.IO) { Charts.country(context, code, force = tick > 0) }; loading = false
     }
     FullScreen(viewModel, onClose) {
-        Text("${Countries.flag(code)}  ${Countries.name(code)}", color = AureliaPalette.inkPrimary,
-            fontSize = 28.sp, fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Column(Modifier.weight(1f)) {
+                Text("${Countries.flag(code)}  ${Countries.name(code)}", color = AureliaPalette.inkPrimary, fontSize = 26.sp, fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold)
+                Text(if (songs.isNotEmpty()) "${songs.size} in library · ${Countries.regionOf(code)}" else "Worldwide Explorer · Live Chart",
+                    color = if (songs.isNotEmpty()) AureliaPalette.accentQueue else AureliaPalette.accentMeta, fontFamily = MonoFont, fontSize = 11.sp)
+            }
+            LiquidGlassCapsule(selected = false, onClick = { if (!loading) tick++ }) {
+                Text(if (loading) "…" else "↻ Refresh", color = AureliaPalette.accentAction, fontFamily = BodyFont, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            }
+        }
         if (songs.isNotEmpty()) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                LiquidGlassCapsule(
-                    selected = true,
-                    onClick = { viewModel.playTrack(songs.first(), songs, replace = true) },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("▶  Play (${songs.size})", color = AureliaPalette.inkPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                LiquidGlassCapsule(selected = true, onClick = { viewModel.playTrack(songs.first(), songs, replace = true) }, modifier = Modifier.weight(1f)) {
+                    Text("▶  Play (${songs.size})", color = AureliaPalette.inkPrimary, fontFamily = BodyFont, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                 }
-                LiquidGlassCapsule(
-                    selected = false,
-                    onClick = {
-                        val mixed = songs.shuffled()
-                        viewModel.playTrack(mixed.first(), mixed, replace = true)
-                    },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("⇄  Shuffle", color = AureliaPalette.inkPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                LiquidGlassCapsule(selected = false, onClick = { val m = songs.shuffled(); viewModel.playTrack(m.first(), m, replace = true) }, modifier = Modifier.weight(1f)) {
+                    Text("⇄  Shuffle", color = AureliaPalette.inkPrimary, fontFamily = BodyFont, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 }
             }
         }
         About(history)
-        Title("In your library")
-        LocalRows(songs, viewModel)
-        if (top.isNotEmpty()) {
-            Title("Top artists there")
-            Text(top.map { it.artist }.distinct().take(8).joinToString(" · "), color = artistInk(), fontSize = 13.sp)
-        }
+        if (songs.isNotEmpty()) { Title("In your library"); LocalRows(songs, viewModel) }
+        if (top.isNotEmpty()) { Title("Top artists there"); Text(top.map { it.artist }.distinct().take(10).joinToString(" · "), color = AureliaPalette.accentArtist, fontFamily = BodyFont, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
+        else if (loading) { Text("Fetching latest trending songs…", color = AureliaPalette.inkSecondary, fontFamily = BodyFont, fontSize = 13.sp) }
         Suggestions(top, viewModel)
     }
 }

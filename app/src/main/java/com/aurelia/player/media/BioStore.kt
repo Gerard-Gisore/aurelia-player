@@ -208,6 +208,14 @@ object Countries {
     fun code(artist: String): String = codes[norm(main(artist))].orEmpty()
     fun name(code: String): String = Locale("", code).getDisplayCountry(Locale.ENGLISH)
     fun nameOf(artist: String): String = code(artist).let { if (it.isBlank()) "" else name(it) }
+    private val AFRICA = setOf("DZ","AO","BJ","BW","BF","BI","CV","CM","CF","TD","KM","CG","CD","CI","DJ","EG","GQ","ER","SZ","ET","GA","GM","GH","GN","GW","KE","LS","LR","LY","MG","MW","ML","MR","MU","MA","MZ","NA","NE","NG","RW","ST","SN","SC","SL","SO","ZA","SS","SD","TZ","TG","TN","UG","ZM","ZW")
+    private val EUROPE = setOf("AL","AD","AT","BY","BE","BA","BG","HR","CY","CZ","DK","EE","FI","FR","DE","GR","HU","IS","IE","IT","LV","LI","LT","LU","MT","MD","MC","ME","NL","MK","NO","PL","PT","RO","RU","SM","RS","SK","SI","ES","SE","CH","UA","GB","VA","XK")
+    private val AMERICAS = setOf("AG","AR","BS","BB","BZ","BO","BR","CA","CL","CO","CR","CU","DM","DO","EC","SV","GD","GT","GY","HT","HN","JM","MX","NI","PA","PY","PE","KN","LC","VC","SR","TT","US","UY","VE")
+    private val OCEANIA = setOf("AU","FJ","KI","MH","FM","NR","NZ","PW","PG","WS","SB","TO","TV","VU")
+    fun regionOf(code: String): String = when (code.uppercase()) {
+        in AFRICA -> "Africa"; in EUROPE -> "Europe"; in AMERICAS -> "Americas"; in OCEANIA -> "Oceania"; else -> "Asia"
+    }
+    fun allWorldCodes(): List<String> = Locale.getISOCountries().filter { it.length == 2 && name(it).isNotBlank() && name(it) != it }.sortedBy { name(it) }
     fun flag(code: String): String =
         if (code.length != 2) "🏳" else code.uppercase().map { String(Character.toChars(0x1F1E6 + (it - 'A'))) }.joinToString("")
     private val tried = java.util.Collections.synchronizedSet(HashSet<String>())
@@ -298,10 +306,48 @@ object Charts {
         tracks(JSONObject(getText("https://api.deezer.com/chart/$id/tracks?limit=40")).getJSONArray("data"))
     }
 
-    fun country(c: Context, code: String, force: Boolean = false) = cached(c, "c$code", force) {
-        val lists = JSONObject(getText("https://api.deezer.com/search/playlist?limit=1&q=" +
-            URLEncoder.encode("Top ${Countries.name(code)}", "UTF-8"))).getJSONArray("data")
-        tracks(JSONObject(getText("https://api.deezer.com/playlist/${lists.getJSONObject(0).getLong("id")}/tracks?limit=40"))
-            .getJSONArray("data"))
+    private fun normKey(a: String, t: String) = "${a.lowercase().trim()}ert{}${t.lowercase().trim()}"
+    private fun appleRssCountry(code: String): List<OnlineTrackItem> = runCatching {
+        val cc = code.lowercase()
+        val arr = JSONObject(getText("https://rss.applemarketingtools.com/api/v2/$cc/music/most-played/30/songs.json")).optJSONObject("feed")?.optJSONArray("results") ?: return emptyList()
+        (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val t = o.optString("name").trim(); val a = o.optString("artistName").trim()
+            if (t.isBlank() || a.isBlank()) null else OnlineTrackItem("am_${o.optString("id").ifBlank { "${cc}_$i" }}", t, a, artworkUrl = o.optString("artworkUrl100").replace("100x100bb", "600x600bb").ifBlank { null })
+        }
+    }.getOrDefault(emptyList())
+    private fun deezerCountryPlaylists(n: String): List<OnlineTrackItem> {
+        for (q in listOf("Top $n", "Top 50 $n", "$n Hits", "$n Music")) {
+            val found = runCatching {
+                val ls = JSONObject(getText("https://api.deezer.com/search/playlist?limit=3&q=" + URLEncoder.encode(q, "UTF-8"))).optJSONArray("data") ?: return@runCatching emptyList()
+                for (i in 0 until ls.length()) {
+                    val pid = ls.optJSONObject(i)?.optLong("id") ?: continue
+                    val items = tracks(JSONObject(getText("https://api.deezer.com/playlist/$pid/tracks?limit=40")).optJSONArray("data") ?: continue)
+                    if (items.size >= 5) return@runCatching items
+                }; emptyList()
+            }.getOrDefault(emptyList())
+            if (found.isNotEmpty()) return found
+        }; return emptyList()
+    }
+    private fun itunesFallbackCountry(code: String, n: String): List<OnlineTrackItem> = runCatching {
+        val arr = JSONObject(getText("https://itunes.apple.com/search?term=" + URLEncoder.encode(n, "UTF-8") + "&country=${code.uppercase()}&media=music&entity=song&limit=25")).optJSONArray("results") ?: return emptyList()
+        (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val t = o.optString("trackName").trim(); val a = o.optString("artistName").trim()
+            if (t.isBlank() || a.isBlank()) null else OnlineTrackItem("it_${o.optLong("trackId")}", t, a, artworkUrl = o.optString("artworkUrl100").replace("100x100bb", "600x600bb").ifBlank { null })
+        }
+    }.getOrDefault(emptyList())
+    fun country(c: Context, code: String, force: Boolean = false): List<OnlineTrackItem> {
+        val cc = code.uppercase(); val prefs = c.getSharedPreferences("aurelia_charts", Context.MODE_PRIVATE); val key = "c_live_$cc"
+        val saved = MixCodec.decode(prefs.getString(key, "[]").orEmpty()).firstOrNull()?.tracks.orEmpty()
+        val twoH = System.currentTimeMillis() / 7_200_000L
+        if (!force && saved.isNotEmpty() && prefs.getLong("t2_$key", 0L) == twoH) return saved
+        val n = Countries.name(cc).ifBlank { cc }; val m = LinkedHashMap<String, OnlineTrackItem>()
+        appleRssCountry(cc).forEach { m.putIfAbsent(normKey(it.artist, it.title), it) }
+        if (m.size < 25) deezerCountryPlaylists(n).forEach { m.putIfAbsent(normKey(it.artist, it.title), it); if (m.size >= 40) return@forEach }
+        if (m.size < 12) itunesFallbackCountry(cc, n).forEach { m.putIfAbsent(normKey(it.artist, it.title), it); if (m.size >= 40) return@forEach }
+        val fresh = m.values.take(40).toList(); if (fresh.isEmpty()) return saved
+        prefs.edit().putString(key, MixCodec.encode(listOf(OnlineMix(key, fresh)))).putLong("t2_$key", twoH).apply()
+        return fresh
     }
 }

@@ -244,16 +244,6 @@ fun AureliaNowPlaying(
         )
             LiquidChrome()
         }
-        DoubleTapSeekOverlay(
-            onSeekDeltaSeconds = { deltaSec ->
-                val maxDur = track.durationMs.coerceAtLeast(0L)
-                val target = (viewModel.positionMs.value + deltaSec * 1000L).let {
-                    if (maxDur > 0L) it.coerceIn(0L, maxDur) else it.coerceAtLeast(0L)
-                }
-                viewModel.seekTo(target)
-            },
-            modifier = Modifier.zIndex(4f)
-        )
         VerticalStarRatingBar(
             trackId = track.id,
             modifier = Modifier

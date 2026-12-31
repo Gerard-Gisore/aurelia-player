@@ -101,7 +101,8 @@ object YtDlpDownloadManager {
 
     fun downloadSong(context: Context, artist: String, title: String) {
         val query = listOf(artist, title).filter { it.isNotBlank() }.joinToString(" - ")
-        val url = "https://music.youtube.com/search?q=${URLEncoder.encode(query, "UTF-8")}#songs"
+        val cleanQ = query.replace(Regex("\\[.*?\\]"), " ").replace(Regex("\\(.*?\\)"), " ").replace(Regex("\\s+"), " ").trim()
+        val url = "ytsearch1:${cleanQ.ifBlank { query }}"
         enqueue(context, url, query)
     }
 
@@ -299,6 +300,7 @@ object YtDlpDownloadManager {
             url.contains("/search?") -> addOption("--playlist-items", "1")
             // A watch link means that one track, even if it carries a list= parameter.
             url.contains("v=") || url.contains("youtu.be/") -> addOption("--no-playlist")
+            addOption("--extractor-args", "youtube:player_client=android,tv_embedded,ios")
         }
         if (prefs.metadata) {
             addOption("--embed-metadata")

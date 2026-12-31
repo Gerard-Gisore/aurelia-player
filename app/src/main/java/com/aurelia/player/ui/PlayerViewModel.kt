@@ -1061,8 +1061,8 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun togglePlayPause() { controller?.let { if (it.isPlaying) it.pause() else it.play() } }
-    fun next() { controller?.seekToNextMediaItem() }
-    fun previous() { controller?.seekToPreviousMediaItem() }
+    fun next() { controller?.let { it.seekToNextMediaItem(); it.prepare(); it.play() } }
+    fun previous() { controller?.let { it.seekToPreviousMediaItem(); it.prepare(); it.play() } }
     fun seekTo(ms: Long) { controller?.seekTo(ms); _positionMs.value = ms }
     fun toggleShuffle() { val n = !_shuffleEnabled.value; _shuffleEnabled.value = n; controller?.shuffleModeEnabled = n }
     fun cycleRepeat() {

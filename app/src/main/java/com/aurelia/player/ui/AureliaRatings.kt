@@ -125,7 +125,7 @@ fun VerticalStarRatingBar(
                 detectTapGestures { offset ->
                     val tapped = starsFromY(offset.y, size.height.toFloat())
                     val next = if (tapped == currentRating) 0 else tapped
-                    SongRatings.set(context, trackId, next)
+                    SongRatings.set(context, trackId, if (SongRatings.get(context, trackId) == next) 0 else next)
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 }
             }
@@ -134,7 +134,7 @@ fun VerticalStarRatingBar(
                     change.consume()
                     val dragged = starsFromY(change.position.y, size.height.toFloat())
                     if (dragged != SongRatings.ratings[trackId]) {
-                        SongRatings.set(context, trackId, dragged)
+                        SongRatings.set(context, trackId, if (SongRatings.get(context, trackId) == dragged) 0 else dragged)
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     }
                 }

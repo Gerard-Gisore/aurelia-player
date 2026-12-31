@@ -294,7 +294,7 @@ private fun CountrySheet(viewModel: PlayerViewModel, code: String, songs: List<T
             }
         }
         About(history)
-        if (songs.isNotEmpty()) { Title("In your library"); LocalRows(songs, viewModel) }
+        if (songs.isNotEmpty()) { Title("In your library"); LocalRows(songs.take(60), viewModel) }
         if (top.isNotEmpty()) { Title("Top artists there"); Text(top.map { it.artist }.distinct().take(10).joinToString(" · "), color = AureliaPalette.accentArtist, fontFamily = BodyFont, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
         else if (loading) { Text("Fetching latest trending songs…", color = AureliaPalette.inkSecondary, fontFamily = BodyFont, fontSize = 13.sp) }
         Suggestions(top, viewModel)

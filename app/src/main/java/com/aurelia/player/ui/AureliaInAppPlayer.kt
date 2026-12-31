@@ -212,6 +212,8 @@ fun InAppMediaDialog(
                             Spacer(Modifier.size(6.dp))
                             Text(
                                 if (videoMode) "Audio" else "Video",
+                                maxLines = 1,
+                                softWrap = false,
                                 color = AureliaPalette.inkPrimary,
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.Bold
@@ -231,7 +233,7 @@ fun InAppMediaDialog(
                         ) {
                             Icon(Icons.Rounded.Download, null, tint = AureliaPalette.inkPrimary, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.size(6.dp))
-                            Text("Download", color = AureliaPalette.inkPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                            Text("Download", color = AureliaPalette.inkPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                         }
                     }
                     if (errorMsg != null) {

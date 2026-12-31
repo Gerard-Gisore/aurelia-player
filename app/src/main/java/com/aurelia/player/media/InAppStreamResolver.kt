@@ -94,6 +94,7 @@ object InAppStreamResolver {
             val request = YoutubeDLRequest(target).apply {
                 addOption("--get-url")
                 addOption("--no-playlist")
+                addOption("--extractor-args", "youtube:player_client=android,tv_embedded,ios")
                 addOption("--no-warnings")
                 addOption("-f", formatSpec)
             }

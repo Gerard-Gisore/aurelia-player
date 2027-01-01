@@ -78,15 +78,41 @@ fun InAppMediaDialog(
 
     val exoPlayer = remember(context) {
         ExoPlayer.Builder(context).build().apply {
+            // Takes audio focus, so the library player pauses instead of playing on top.
+            setAudioAttributes(
+                androidx.media3.common.AudioAttributes.Builder()
+                    .setUsage(androidx.media3.common.C.USAGE_MEDIA)
+                    .setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_MUSIC)
+                    .build(),
+                true
+            )
+            setHandleAudioBecomingNoisy(true)
             playWhenReady = true
         }
     }
 
+    var attempt by remember(item.id) { mutableStateOf(0) }
+    var volume by remember { mutableStateOf(1f) }
+
     DisposableEffect(exoPlayer) {
-        onDispose { exoPlayer.release() }
+        AureliaPreviewBridge.onStartPreview?.invoke()
+        onDispose {
+            exoPlayer.release()
+            AureliaPreviewBridge.onStopPreview?.invoke()
+        }
     }
 
-    LaunchedEffect(item.id, videoMode) {
+    DisposableEffect(exoPlayer, item.id, videoMode) {
+        val listener = object : androidx.media3.common.Player.Listener {
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                errorMsg = "Playback failed (${error.errorCodeName}). Tap to retry."
+            }
+        }
+        exoPlayer.addListener(listener)
+        onDispose { exoPlayer.removeListener(listener) }
+    }
+
+    LaunchedEffect(item.id, videoMode, attempt) {
         loading = true
         errorMsg = null
         streamUrl = null
@@ -177,7 +203,8 @@ fun InAppMediaDialog(
                                         fontSize = 12.sp
                                     )
                                 }
-                                errorMsg != null -> Text(errorMsg.orEmpty(), color = Color(0xFFFFB4B4), fontSize = 11.5.sp)
+                                errorMsg != null -> Text(errorMsg.orEmpty(), color = Color(0xFFFFB4B4), fontSize = 11.5.sp,
+                                    modifier = Modifier.clickable { attempt++ }.padding(12.dp))
                                 else -> AndroidView(
                                     factory = { ctx ->
                                         PlayerView(ctx).apply {
@@ -196,6 +223,21 @@ fun InAppMediaDialog(
                             }
                         }
                     }
+                }
+
+                if (!loading && !videoMode) {
+                    com.aurelia.player.media.TrackResolver.cached(item.artist, item.title)?.let {
+                        Text(it.label, color = AureliaPalette.inkSecondary, fontSize = 11.sp)
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Volume", color = AureliaPalette.inkSecondary, fontSize = 11.sp)
+                    Spacer(Modifier.size(8.dp))
+                    androidx.compose.material3.Slider(
+                        value = volume,
+                        onValueChange = { volume = it; exoPlayer.volume = it },
+                        modifier = Modifier.weight(1f)
+                    )
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {

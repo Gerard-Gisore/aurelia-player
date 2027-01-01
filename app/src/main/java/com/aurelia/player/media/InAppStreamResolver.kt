@@ -92,7 +92,11 @@ object InAppStreamResolver {
         cache[key]?.let { if (it.expiresAtMs > now) return@withContext it.url to null }
 
         ensureInit(context)
-        val target = buildTarget(artist, title, videoIdOrUrl)
+        var target = buildTarget(artist, title, videoIdOrUrl)
+        // Preview the same recording that "Save" will download.
+        if (!video && context != null && target.startsWith("ytsearch")) {
+            target = TrackResolver.find(context, artist, title)?.url ?: target
+        }
         val safeIdOrUrl = videoIdOrUrl.takeIf { isValidYtId(it) || (it.contains("youtube.com") && !it.contains("dz_")) || (it.contains("youtu.be/") && !it.contains("dz_")) }.orEmpty()
         val formatSpec = if (video) {
             "best[ext=mp4][vcodec!=none][acodec!=none]/best"

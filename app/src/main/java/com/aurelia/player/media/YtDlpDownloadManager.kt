@@ -181,9 +181,18 @@ object YtDlpDownloadManager {
             if (_tasks.value.firstOrNull { it.id == id }?.status != DownloadStatus.DOWNLOADING) return
             autoUpdate(app, force = false)
             val isSearchTask = task.url.contains("/search?") || task.url.startsWith("ytsearch")
-            val authMeta = if (isSearchTask && prefs.metadata) {
-                AuthenticMetadataFetcher.fetch("", task.label)
-            } else null
+            // Match the song and read the catalogue at the same time.
+            val (singer, song) = AuthenticMetadataFetcher.splitArtistTitle(task.label)
+            val (match, authMeta) = coroutineScope {
+                val found = async { if (isSearchTask) TrackResolver.find(app, singer, song) else null }
+                val meta = async {
+                    if (!isSearchTask || !prefs.metadata) null
+                    else AuthenticMetadataFetcher.fetch("", task.label)
+                        ?.takeIf { TrackMatcher.sameSong(task.label, it.artist, it.title) }
+                }
+                found.await() to meta.await()
+            }
+            if (isSearchTask) edit(id) { it.copy(log = it.log + "\n" + (match?.label ?: "No confident match, taking the first search result")) }
             val tags = if (authMeta != null) {
                 buildMap {
                     if (authMeta.title.isNotBlank()) put("title", authMeta.title)
@@ -199,13 +208,14 @@ object YtDlpDownloadManager {
             } else if (isSearchTask && prefs.metadata) {
                 ArtStore.songTags(task.label)
             } else emptyMap()
-            coverFile = if (authMeta != null && authMeta.artworkUrl.isNotBlank() && prefs.metadata) {
-                AuthenticMetadataFetcher.downloadCoverToCache(app, authMeta.artworkUrl, task.id)
+            coverFile = if (isSearchTask && prefs.thumbnail) {
+                authMeta?.let { AuthenticMetadataFetcher.downloadCoverToCache(app, it.artworkUrl, task.id) }
+                    ?: CoverArt.fromArchive(app, authMeta?.artist ?: singer, authMeta?.title ?: song)
             } else null
-            var target = task.url
+            var target = match?.url ?: task.url
             for (attempt in 0..1) {
                 try {
-                    execute(id, buildRequest(app, prefs, target, dir, done, archive, skipYtThumb = coverFile != null).also { request ->
+                    execute(id, buildRequest(app, prefs, target, dir, done, archive).also { request ->
                         tags.forEach { (field, value) ->
                             // The empty placeholder makes yt-dlp read the value as text, not as a field name.
                             val text = value.replace("\\", "").replace("%", "%%").replace(":", "\\:")
@@ -236,34 +246,32 @@ object YtDlpDownloadManager {
 
         // Publish whatever finished, even if other playlist entries failed.
         try {
-            val files = if (done.exists()) done.readLines().map(::File).filter { it.isFile }.distinct() else emptyList()
-            files.forEach {
-                val cf = coverFile
-                val finalFile = if (cf != null && cf.isFile) {
-                    val tmp = File(it.parentFile, "tagged_${it.name}")
-                    val isMp3 = it.extension.equals("mp3", ignoreCase = true)
-                    val cmd = if (isMp3) {
-                        arrayOf("-y", "-i", it.absolutePath, "-i", cf.absolutePath,
-                            "-map", "0:a:0", "-map", "1:v:0", "-c", "copy", "-id3v2_version", "3",
-                            "-metadata:s:v", "title=Album cover", "-metadata:s:v", "comment=Cover (front)",
-                            tmp.absolutePath)
-                    } else {
-                        arrayOf("-y", "-i", it.absolutePath, "-i", cf.absolutePath,
-                            "-map", "0:a:0", "-map", "1:v:0", "-c:a", "copy", "-c:v", "copy",
-                            "-disposition:v:0", "attached_pic", tmp.absolutePath)
+            // Each line: path, artist, title.
+            val rows = if (done.exists()) done.readLines().map { it.split('\t') }.distinctBy { it[0] } else emptyList()
+            val files = rows.map { File(it[0]) }.filter { it.isFile }
+            val prefsNow = DownloadPrefs(app)
+            val isSearch = task.url.startsWith("ytsearch")
+            rows.forEach { row ->
+                val file = File(row[0])
+                if (!file.isFile) return@forEach
+                var cover = coverFile
+                var extra = emptyMap<String, String>()
+                // Pasted links and playlists are looked up file by file.
+                if (!isSearch && row.size >= 3) {
+                    val meta = AuthenticMetadataFetcher.fetch(row[1], row[2])
+                        ?.takeIf { TrackMatcher.sameSong("${row[1]} ${row[2]}", it.artist, it.title) }
+                    if (prefsNow.thumbnail) {
+                        cover = meta?.let { AuthenticMetadataFetcher.downloadCoverToCache(app, it.artworkUrl, row[0]) }
+                            ?: CoverArt.fromArchive(app, row[1], row[2])
                     }
-                    val ok = runCatching {
-                        val ffBin = File(app.applicationInfo.nativeLibraryDir, "libffmpeg.so")
-                        if (ffBin.canExecute()) {
-                            val proc = ProcessBuilder(listOf(ffBin.absolutePath) + cmd)
-                                .redirectErrorStream(true)
-                                .start()
-                            proc.waitFor()
-                        }
-                        tmp.isFile && tmp.length() > it.length() / 2
-                    }.getOrDefault(false)
-                    if (ok) { it.delete(); tmp } else { tmp.delete(); it }
-                } else it
+                    if (prefsNow.metadata && meta != null) extra = buildMap {
+                        put("album", meta.album)
+                        put("genre", meta.genre)
+                        put("date", meta.year)
+                        if (meta.trackNumber > 0) put("track", meta.trackNumber.toString())
+                    }
+                }
+                val finalFile = CoverArt.embed(app, file, cover, extra)
                 _completed.emit(publish(app, finalFile))
                 finalFile.delete()
             }
@@ -366,16 +374,12 @@ object YtDlpDownloadManager {
                 "%(track_number,playlist_index|)s:%(meta_track)s"
             ).forEach { addCommands(listOf("--parse-metadata", it)) }
         }
-        if (prefs.thumbnail) {
-            if (!skipYtThumb) addOption("--embed-thumbnail")
-            if (!skipYtThumb) addOption("--convert-thumbnails", "png")
-            if (!skipYtThumb) addOption("--ppa", "ThumbnailsConvertor+ffmpeg_o:-c:v png -vf crop=\"'min(iw,ih)':'min(iw,ih)'\"")
-        }
+        // Video thumbnails are never embedded: covers come from music catalogues only (CoverArt).
         if (prefs.useArchive) addOption("--download-archive", archive.absolutePath)
         cookiesFile(app).takeIf { it.exists() }?.let { addOption("--cookies", it.absolutePath) }
         addCommands(Regex("\"([^\"]*)\"|'([^']*)'|(\\S+)").findAll(prefs.extraArgs)
             .map { m -> m.groupValues.drop(1).firstOrNull { it.isNotEmpty() }.orEmpty() }.toList())
-        addCommands(listOf("--print-to-file", "after_move:filepath", done.absolutePath))
+        addCommands(listOf("--print-to-file", "after_move:%(filepath)s\t%(artists.0,artist,uploader)s\t%(track,title)s", done.absolutePath))
     }
 
     /** Copies a finished file from private staging into shared storage and indexes it. */

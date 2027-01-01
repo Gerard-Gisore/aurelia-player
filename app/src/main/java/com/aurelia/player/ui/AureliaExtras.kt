@@ -198,7 +198,14 @@ fun QueueSources(viewModel: PlayerViewModel) {
     val sources = buildList {
         playlists.forEach { p ->
             val members = p.trackIdsCsv.split(",").mapNotNull { it.toLongOrNull() }.toSet()
-            if (ids.isNotEmpty() && members.containsAll(ids)) add("Playlist: ${p.name}" to tracks.filter { it.id in members })
+            val overlap = ids.count { it in members }
+            if (ids.isNotEmpty() && (members.containsAll(ids) || overlap >= 2 || overlap * 2 >= ids.size)) {
+                add("Playlist: ${p.name}" to tracks.filter { it.id in members })
+            }
+        }
+        val favs = tracks.filter { it.isFavorite }
+        if (favs.isNotEmpty() && ids.isNotEmpty() && ids.any { fid -> favs.any { it.id == fid } }) {
+            add("Favorites" to favs)
         }
         current?.let { c ->
             add("Album: ${c.album}" to tracks.filter { it.album == c.album })

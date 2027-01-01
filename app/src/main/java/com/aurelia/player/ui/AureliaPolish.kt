@@ -389,7 +389,13 @@ private fun StatsSheet(viewModel: PlayerViewModel, onClose: () -> Unit) {
                     Text(span(s.minutes) + change, color = AureliaPalette.inkSecondary)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    StatCard(null, Modifier.weight(1f).height(140.dp)) {
+                    val topArtistName = s.artists.firstOrNull()?.first
+                    var openTopArtist by remember { mutableStateOf<String?>(null) }
+                    openTopArtist?.let { name ->
+                        val allTracks by viewModel.allTracks.collectAsState()
+                        SongListScreen(viewModel, name, allTracks.filter { it.artist == name }, { openTopArtist = null })
+                    }
+                    StatCard(null, Modifier.weight(1f).height(140.dp).clickable(enabled = topArtistName != null) { openTopArtist = topArtistName }) {
                         Text("🔥", fontSize = 26.sp)
                         Spacer(Modifier.height(12.dp))
                         Figure("${s.streak} days", "In a row")

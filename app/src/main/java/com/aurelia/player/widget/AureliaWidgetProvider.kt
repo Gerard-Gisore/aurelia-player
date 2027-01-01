@@ -606,7 +606,22 @@ class AureliaWidgetProvider : AppWidgetProvider() {
             views.setViewVisibility(R.id.widget_tabs, if (isExpanded) View.VISIBLE else View.GONE)
             views.setViewVisibility(R.id.widget_list, if (isExpanded) View.VISIBLE else View.GONE)
 
-            views.setTextViewText(R.id.widget_title, WidgetState.title)
+            val titleStars = runCatching { com.aurelia.player.ui.SongRatings.get(context, WidgetState.trackId) }.getOrDefault(0)
+            val titleDisplay: CharSequence = if (titleStars > 0) {
+                android.text.SpannableStringBuilder(WidgetState.title).apply {
+                    val start = length
+                    append("  ★ $titleStars")
+                    setSpan(
+                        android.text.style.ForegroundColorSpan(0xFFFBBF24.toInt()),
+                        start,
+                        length,
+                        android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                    )
+                }
+            } else {
+                WidgetState.title
+            }
+            views.setTextViewText(R.id.widget_title, titleDisplay)
             val artistText = WidgetState.device?.let { "${WidgetState.artist} • $it" } ?: WidgetState.artist
             views.setTextViewText(R.id.widget_artist, artistText)
             runCatching { com.aurelia.player.media.Countries.load(context) }

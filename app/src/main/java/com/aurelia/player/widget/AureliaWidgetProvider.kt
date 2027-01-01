@@ -711,6 +711,7 @@ class AureliaWidgetProvider : AppWidgetProvider() {
             views.setTextColor(R.id.widget_lyric, 0xF7FFFFFF.toInt())
             views.setTextColor(R.id.widget_lyric_tr, trColor)
             views.setTextColor(R.id.widget_up_next, upNextColor)
+            views.setOnClickPendingIntent(R.id.widget_up_next, open(context, "next_story", 21))
             val accentDim = 0x8CFFFFFF.toInt()
             views.setTextViewText(R.id.widget_fav, if (WidgetState.favorite) "♥" else "♡")
             views.setTextColor(R.id.widget_fav, if (WidgetState.favorite) 0xFFFF72C6.toInt() else accentDim)

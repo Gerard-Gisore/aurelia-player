@@ -358,6 +358,11 @@ fun StatsCard(viewModel: PlayerViewModel) {
 
 @Composable
 private fun StatsSheet(viewModel: PlayerViewModel, onClose: () -> Unit) {
+    var openTopArtist by remember { mutableStateOf<String?>(null) }
+    val statsAllTracks by viewModel.allTracks.collectAsState()
+    openTopArtist?.let { name ->
+        SongListScreen(viewModel, name, statsAllTracks.filter { it.artist == name }, { openTopArtist = null })
+    }
     val context = LocalContext.current.applicationContext
     val tracks by viewModel.allTracks.collectAsState()
     var days by remember { mutableIntStateOf(30) }
@@ -390,11 +395,7 @@ private fun StatsSheet(viewModel: PlayerViewModel, onClose: () -> Unit) {
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     val topArtistName = s.artists.firstOrNull()?.first
-                    var openTopArtist by remember { mutableStateOf<String?>(null) }
-                    openTopArtist?.let { name ->
-                        val allTracks by viewModel.allTracks.collectAsState()
-                        SongListScreen(viewModel, name, allTracks.filter { it.artist == name }, { openTopArtist = null })
-                    }
+                    
                     StatCard(null, Modifier.weight(1f).height(140.dp).clickable(enabled = topArtistName != null) { openTopArtist = topArtistName }) {
                         Text("🔥", fontSize = 26.sp)
                         Spacer(Modifier.height(12.dp))

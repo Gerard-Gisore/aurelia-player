@@ -222,6 +222,7 @@ private fun LockScreen(player: MediaController?, onClose: () -> Unit) {
                 position = v
                 player?.let { if (it.duration > 0) it.seekTo((v * it.duration).toLong()) }
             })
+            HorizontalStarRatingBar(trackId = WidgetState.trackId)
             Row(horizontalArrangement = Arrangement.spacedBy(32.dp)) {
                 Text(
                     if (modes.first) "Shuffle on" else "Shuffle off",

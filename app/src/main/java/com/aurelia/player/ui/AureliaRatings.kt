@@ -208,25 +208,69 @@ fun HorizontalStarRatingBar(
     modifier: androidx.compose.ui.Modifier = androidx.compose.ui.Modifier
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     androidx.compose.runtime.LaunchedEffect(trackId) { SongRatings.ensureLoaded(context) }
-    val stars = SongRatings.ratings[trackId] ?: SongRatings.get(context, trackId)
+    val savedStars = SongRatings.ratings[trackId] ?: SongRatings.get(context, trackId)
+    var dragPreview by androidx.compose.runtime.remember(trackId) { androidx.compose.runtime.mutableStateOf<Int?>(null) }
+    val displayStars = dragPreview ?: savedStars
+
+    fun starsFromX(x: Float, widthPx: Float): Int {
+        if (widthPx <= 0f) return savedStars
+        val ratio = (x / widthPx).coerceIn(0f, 1f)
+        return if (ratio < 0.06f) 0 else kotlin.math.ceil(ratio * 5f).toInt().coerceIn(1, 5)
+    }
+
     androidx.compose.foundation.layout.Row(
-        modifier = modifier,
-        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+        modifier = modifier
+            .pointerInput(trackId) {
+                androidx.compose.foundation.gestures.detectHorizontalDragGestures(
+                    onDragStart = { offset ->
+                        val next = starsFromX(offset.x, size.width.toFloat())
+                        dragPreview = next
+                        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                    },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        val next = starsFromX(change.position.x, size.width.toFloat())
+                        if (next != dragPreview) {
+                            dragPreview = next
+                            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                        }
+                    },
+                    onDragEnd = {
+                        dragPreview?.let { SongRatings.set(context, trackId, it) }
+                        dragPreview = null
+                    },
+                    onDragCancel = { dragPreview = null }
+                )
+            },
+        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
     ) {
         for (i in 1..5) {
-            val active = i <= stars
+            val active = i <= displayStars
+            val scale by androidx.compose.animation.core.animateFloatAsState(
+                targetValue = if (active && dragPreview == i) 1.28f else if (active) 1.08f else 0.94f,
+                animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.52f, stiffness = 420f),
+                label = "starScale"
+            )
+            val tint by androidx.compose.animation.animateColorAsState(
+                targetValue = if (active) androidx.compose.ui.graphics.Color(0xFFFBBF24)
+                    else AureliaPalette.inkTertiary.copy(alpha = 0.28f),
+                animationSpec = androidx.compose.animation.core.tween(140),
+                label = "starTint"
+            )
             androidx.compose.material3.Icon(
                 imageVector = androidx.compose.material.icons.Icons.Rounded.Star,
                 contentDescription = "Rate $i stars",
-                tint = if (active) androidx.compose.ui.graphics.Color(0xFFFBBF24)
-                    else AureliaPalette.inkTertiary.copy(alpha = 0.28f),
+                tint = tint,
                 modifier = androidx.compose.ui.Modifier
-                    .size(22.dp)
+                    .size(24.dp)
+                    .graphicsLayer(scaleX = scale, scaleY = scale)
                     .clickable {
-                        val next = if (stars == i) 0 else i
+                        val next = if (savedStars == i) 0 else i
                         SongRatings.set(context, trackId, next)
+                        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                     }
             )
         }

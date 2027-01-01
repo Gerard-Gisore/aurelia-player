@@ -442,6 +442,7 @@ fun TrackRowItem(
                 fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal
             )
 
+            InlineStarBadge(trackId = track.id, modifier = Modifier.padding(end = 4.dp))
             if (onMenuClick != null && !selectionMode) {
                 IconButton(
                     onClick = onMenuClick,

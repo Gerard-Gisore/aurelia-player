@@ -171,6 +171,7 @@ object YtDlpDownloadManager {
         val done = File(dir, "done.txt").apply { delete() }
         val archive = File(dir, "archive.txt")
         var error: String? = null
+        var coverFile: File? = null
         try {
             edit(id) { it.copy(status = DownloadStatus.DOWNLOADING) }
             ensureReady(app)
@@ -198,7 +199,7 @@ object YtDlpDownloadManager {
             } else if (isSearchTask && prefs.metadata) {
                 ArtStore.songTags(task.label)
             } else emptyMap()
-            val coverFile = if (authMeta != null && authMeta.artworkUrl.isNotBlank() && prefs.metadata) {
+            coverFile = if (authMeta != null && authMeta.artworkUrl.isNotBlank() && prefs.metadata) {
                 AuthenticMetadataFetcher.downloadCoverToCache(app, authMeta.artworkUrl, task.id)
             } else null
             var target = task.url
@@ -237,21 +238,28 @@ object YtDlpDownloadManager {
         try {
             val files = if (done.exists()) done.readLines().map(::File).filter { it.isFile }.distinct() else emptyList()
             files.forEach {
-                val finalFile = if (coverFile != null && coverFile.isFile) {
+                val cf = coverFile
+                val finalFile = if (cf != null && cf.isFile) {
                     val tmp = File(it.parentFile, "tagged_${it.name}")
                     val isMp3 = it.extension.equals("mp3", ignoreCase = true)
                     val cmd = if (isMp3) {
-                        arrayOf("-y", "-i", it.absolutePath, "-i", coverFile.absolutePath,
+                        arrayOf("-y", "-i", it.absolutePath, "-i", cf.absolutePath,
                             "-map", "0:0", "-map", "1:0", "-c", "copy", "-id3v2_version", "3",
                             "-metadata:s:v", "title=Album cover", "-metadata:s:v", "comment=Cover (front)",
                             tmp.absolutePath)
                     } else {
-                        arrayOf("-y", "-i", it.absolutePath, "-i", coverFile.absolutePath,
+                        arrayOf("-y", "-i", it.absolutePath, "-i", cf.absolutePath,
                             "-map", "0:a", "-map", "1:v", "-c:a", "copy", "-c:v", "mjpeg",
                             "-disposition:v:0", "attached_pic", tmp.absolutePath)
                     }
                     val ok = runCatching {
-                        com.yausername.ffmpeg.FFmpeg.getInstance().execute(cmd)
+                        val ffBin = File(app.applicationInfo.nativeLibraryDir, "libffmpeg.so")
+                        if (ffBin.canExecute()) {
+                            val proc = ProcessBuilder(listOf(ffBin.absolutePath) + cmd)
+                                .redirectErrorStream(true)
+                                .start()
+                            proc.waitFor()
+                        }
                         tmp.isFile && tmp.length() > it.length() / 2
                     }.getOrDefault(false)
                     if (ok) { it.delete(); tmp } else { tmp.delete(); it }

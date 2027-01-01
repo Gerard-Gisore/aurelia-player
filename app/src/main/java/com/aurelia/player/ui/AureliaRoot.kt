@@ -199,7 +199,14 @@ fun AureliaRoot(viewModel: PlayerViewModel) {
         else if (where == "search" || where == "favorites") {
             requestedLibraryFilter = if (where == "favorites") "Favorites" else "Songs"
             activeTab = AppTab.LIBRARY; openPlayerRequest = null
-        } else if (where == "recs") { activeTab = AppTab.HOME; openPlayerRequest = null }
+        } else if (where == "recs") {
+            activeTab = AppTab.HOME
+            if (openAutoPlayRequest) {
+                openAutoPlayRequest = false
+                if (!viewModel.isPlaying.value) viewModel.togglePlayPause()
+            }
+            openPlayerRequest = null
+        }
         else if (where == "added") {
             viewModel.showRecentlyAdded(); requestedLibraryFilter = "Songs"; activeTab = AppTab.LIBRARY; openPlayerRequest = null
         } else if (where == "afternoon") {

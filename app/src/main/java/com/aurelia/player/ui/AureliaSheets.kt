@@ -57,6 +57,7 @@ import java.io.File
 
 /** Set by sheets that want the full player opened after they close. */
 var openPlayerRequest by mutableStateOf<String?>(null)
+var openAutoPlayRequest by androidx.compose.runtime.mutableStateOf(false)
 
 /** Darkens light-theme accents until they are readable as text on a pale surface. */
 fun readableAccent(c: Color): Color {

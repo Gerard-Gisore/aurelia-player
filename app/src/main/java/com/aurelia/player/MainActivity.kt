@@ -32,7 +32,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
-        intent.getStringExtra("open")?.let { com.aurelia.player.ui.openPlayerRequest = it }
+        intent.getStringExtra("open")?.let {
+            com.aurelia.player.ui.openAutoPlayRequest = intent.getBooleanExtra("autoplay", false)
+            com.aurelia.player.ui.openPlayerRequest = it
+        }
         handleSpotifyCallback(intent)
     }
 
@@ -43,7 +46,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) com.aurelia.player.ui.openPlayerRequest = intent.getStringExtra("open")
+        if (savedInstanceState == null) {
+            com.aurelia.player.ui.openAutoPlayRequest = intent.getBooleanExtra("autoplay", false)
+            com.aurelia.player.ui.openPlayerRequest = intent.getStringExtra("open")
+        }
         handleSpotifyCallback(intent)
         enableEdgeToEdge()
         com.aurelia.player.media.Countries.load(this)

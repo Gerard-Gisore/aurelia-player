@@ -1,4 +1,6 @@
 package com.aurelia.player.ui
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.clickable
 
 import android.content.Context
@@ -223,7 +225,7 @@ fun HorizontalStarRatingBar(
     androidx.compose.foundation.layout.Row(
         modifier = modifier
             .pointerInput(trackId) {
-                androidx.compose.foundation.gestures.detectHorizontalDragGestures(
+                detectHorizontalDragGestures(
                     onDragStart = { offset ->
                         val next = starsFromX(offset.x, size.width.toFloat())
                         dragPreview = next

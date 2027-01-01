@@ -196,7 +196,7 @@ fun ConnectedAccountsHomeCard(
                                 cornerRadius = 16.dp
                             ) {
                                 Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
-                                    Text("Unlink", maxLines = 1, softWrap = false, color = Color(0xFFFF6B6B), fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                    Text("Unlink", color = Color(0xFFFF6B6B), fontWeight = FontWeight.Bold, fontSize = 14.sp)
                                 }
                             }
                         }
@@ -375,7 +375,7 @@ fun ConnectedAccountsHomeCard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Icon(Icons.Rounded.Link, null, tint = AureliaPalette.inkPrimary, modifier = Modifier.size(15.dp))
-                        Text("YT Lists", maxLines = 1, softWrap = false, color = AureliaPalette.inkPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                        Text("YT Lists", color = AureliaPalette.inkPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                     }
                 }
             }

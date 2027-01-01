@@ -179,7 +179,28 @@ object YtDlpDownloadManager {
             // Paused or cancelled while initialising.
             if (_tasks.value.firstOrNull { it.id == id }?.status != DownloadStatus.DOWNLOADING) return
             autoUpdate(app, force = false)
-            val tags = if (task.url.contains("/search?") && prefs.metadata) ArtStore.songTags(task.label) else emptyMap()
+            val isSearchTask = task.url.contains("/search?") || task.url.startsWith("ytsearch")
+            val authMeta = if (isSearchTask && prefs.metadata) {
+                AuthenticMetadataFetcher.fetch("", task.label)
+            } else null
+            val tags = if (authMeta != null) {
+                buildMap {
+                    if (authMeta.title.isNotBlank()) put("title", authMeta.title)
+                    if (authMeta.artist.isNotBlank()) {
+                        put("artist", authMeta.artist)
+                        put("album_artist", authMeta.artist)
+                    }
+                    if (authMeta.album.isNotBlank()) put("album", authMeta.album)
+                    if (authMeta.genre.isNotBlank()) put("genre", authMeta.genre)
+                    if (authMeta.year.isNotBlank()) put("date", authMeta.year)
+                    if (authMeta.trackNumber > 0) put("track", authMeta.trackNumber.toString())
+                }
+            } else if (isSearchTask && prefs.metadata) {
+                ArtStore.songTags(task.label)
+            } else emptyMap()
+            val coverFile = if (authMeta != null && authMeta.artworkUrl.isNotBlank() && prefs.metadata) {
+                AuthenticMetadataFetcher.downloadCoverToCache(app, authMeta.artworkUrl, task.id)
+            } else null
             var target = task.url
             for (attempt in 0..1) {
                 try {
@@ -216,8 +237,27 @@ object YtDlpDownloadManager {
         try {
             val files = if (done.exists()) done.readLines().map(::File).filter { it.isFile }.distinct() else emptyList()
             files.forEach {
-                _completed.emit(publish(app, it))
-                it.delete()
+                val finalFile = if (coverFile != null && coverFile.isFile) {
+                    val tmp = File(it.parentFile, "tagged_${it.name}")
+                    val isMp3 = it.extension.equals("mp3", ignoreCase = true)
+                    val cmd = if (isMp3) {
+                        arrayOf("-y", "-i", it.absolutePath, "-i", coverFile.absolutePath,
+                            "-map", "0:0", "-map", "1:0", "-c", "copy", "-id3v2_version", "3",
+                            "-metadata:s:v", "title=Album cover", "-metadata:s:v", "comment=Cover (front)",
+                            tmp.absolutePath)
+                    } else {
+                        arrayOf("-y", "-i", it.absolutePath, "-i", coverFile.absolutePath,
+                            "-map", "0:a", "-map", "1:v", "-c:a", "copy", "-c:v", "mjpeg",
+                            "-disposition:v:0", "attached_pic", tmp.absolutePath)
+                    }
+                    val ok = runCatching {
+                        com.yausername.ffmpeg.FFmpeg.getInstance().execute(cmd)
+                        tmp.isFile && tmp.length() > it.length() / 2
+                    }.getOrDefault(false)
+                    if (ok) { it.delete(); tmp } else { tmp.delete(); it }
+                } else it
+                _completed.emit(publish(app, finalFile))
+                finalFile.delete()
             }
             if (files.isNotEmpty() && DownloadPrefs(app).useArchive && archive.exists()) {
                 // Merge so parallel downloads don't overwrite each other's entries.

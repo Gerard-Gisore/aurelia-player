@@ -130,8 +130,7 @@ class AureliaSmartPlaybackGuard(
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             if (isPlaying) {
-                // Only attach focus observer once user actually starts playback
-                ensureFocusListener()
+                pausedByFocusLoss = false
             }
         }
 
@@ -241,9 +240,7 @@ class AureliaSmartPlaybackGuard(
         lastVolume = runCatching { audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) }.getOrDefault(-1)
 
         player.addListener(playerListener)
-        if (player.isPlaying) {
-            ensureFocusListener()
-        }
+        // Let ExoPlayer manage AudioAttributes focus cleanly without duplicate focus requests
 
         // Watch STREAM_MUSIC volume changes for mute-pause / unmute-resume
         runCatching {

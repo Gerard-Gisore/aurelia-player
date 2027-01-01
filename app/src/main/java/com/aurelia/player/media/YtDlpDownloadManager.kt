@@ -102,7 +102,7 @@ object YtDlpDownloadManager {
     fun downloadSong(context: Context, artist: String, title: String) {
         val query = listOf(artist, title).filter { it.isNotBlank() }.joinToString(" - ")
         val cleanQ = query.replace(Regex("\\[.*?\\]"), " ").replace(Regex("\\(.*?\\)"), " ").replace(Regex("\\s+"), " ").trim()
-        val url = "ytsearch1:${cleanQ.ifBlank { query }} topic audio"
+        val url = "ytsearch1:${cleanQ.ifBlank { query }} audio"
         enqueue(context, url, query)
     }
 
@@ -270,6 +270,7 @@ object YtDlpDownloadManager {
         app: Context, prefs: DownloadPrefs, url: String, dir: File, done: File, archive: File
     ) = YoutubeDLRequest(url).apply {
         addOption("-o", "${dir.absolutePath}/%(title).120B [%(id)s].%(ext)s")
+        addCommands(listOf("--replace-in-metadata", "title", "(?i)\\s*[(\\[][^)\\]]*(official|music video|lyric|audio|hd|4k|visualizer)[^)\\]]*[)\\]]", ""))
         addOption("--newline")
         addOption("--ignore-errors")
         // Some mobile networks have broken IPv6 routes to YouTube.
@@ -306,6 +307,7 @@ object YtDlpDownloadManager {
             addCommands(listOf("--replace-in-metadata", "uploader", " - Topic$", ""))
             // yt-dlp would otherwise write the video keywords into the genre tag.
             addCommands(listOf("--parse-metadata", ":(?P<meta_genre>)"))
+            if (url.startsWith("ytsearch")) addCommands(listOf("--parse-metadata", ":(?P<meta_album>)"))
             listOf(
                 "%(track,title)s:%(meta_title)s",
                 "%(artists.0,artist,uploader)s:%(meta_artist)s",

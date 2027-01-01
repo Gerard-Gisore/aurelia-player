@@ -1,5 +1,6 @@
 package com.aurelia.player.media
 
+import kotlinx.coroutines.withTimeoutOrNull
 import android.content.Context
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
@@ -95,6 +96,9 @@ object InAppStreamResolver {
                 addOption("--get-url")
                 addOption("--no-playlist")
                 addOption("--no-warnings")
+                addOption("--force-ipv4")
+                addOption("--socket-timeout", "15")
+                addOption("--retries", "2")
                 addOption("-f", formatSpec)
             }
             val response = YoutubeDL.getInstance().execute(request)

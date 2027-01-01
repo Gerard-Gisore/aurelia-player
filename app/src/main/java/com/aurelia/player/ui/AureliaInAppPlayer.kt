@@ -59,6 +59,11 @@ import com.aurelia.player.ui.components.liquidTouchRipple
  * Plays online audio tracks and music videos directly inside Aurelia using Media3 ExoPlayer
  * and InAppStreamResolver, without leaving the app for YouTube or Spotify.
  */
+object AureliaPreviewBridge {
+    var onStartPreview: (() -> Unit)? = null
+    var onStopPreview: (() -> Unit)? = null
+}
+
 @Composable
 fun InAppMediaDialog(
     item: OnlineTrackItem,

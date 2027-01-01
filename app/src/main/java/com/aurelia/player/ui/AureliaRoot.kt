@@ -150,6 +150,25 @@ fun AureliaRoot(viewModel: PlayerViewModel) {
     val reducedMotion by viewModel.reducedMotion.collectAsState()
     val accent by viewModel.adaptiveAccent.collectAsState()
     val currentTrack by viewModel.currentTrack.collectAsState()
+    var pausedByPreview by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    androidx.compose.runtime.DisposableEffect(viewModel) {
+        AureliaPreviewBridge.onStartPreview = {
+            if (viewModel.isPlaying.value) {
+                pausedByPreview = true
+                viewModel.togglePlayPause()
+            }
+        }
+        AureliaPreviewBridge.onStopPreview = {
+            if (pausedByPreview) {
+                pausedByPreview = false
+                if (!viewModel.isPlaying.value) viewModel.togglePlayPause()
+            }
+        }
+        onDispose {
+            AureliaPreviewBridge.onStartPreview = null
+            AureliaPreviewBridge.onStopPreview = null
+        }
+    }
     val isPlaying by viewModel.isPlaying.collectAsState()
     val pos by viewModel.positionMs.collectAsState()
     val dur by viewModel.durationMs.collectAsState()

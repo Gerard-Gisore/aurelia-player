@@ -304,6 +304,8 @@ object YtDlpDownloadManager {
         }
         if (prefs.metadata) {
             addOption("--embed-metadata")
+            addCommands(listOf("--parse-metadata", ":(?P<playlist_title>)"))
+            addCommands(listOf("--parse-metadata", ":(?P<meta_album>)"))
             addCommands(listOf("--replace-in-metadata", "uploader", " - Topic$", ""))
             // yt-dlp would otherwise write the video keywords into the genre tag.
             addCommands(listOf("--parse-metadata", ":(?P<meta_genre>)"))

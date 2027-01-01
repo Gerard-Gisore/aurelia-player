@@ -36,7 +36,7 @@ object InAppStreamResolver {
     }
 
     private fun buildTarget(artist: String, title: String, videoIdOrUrl: String): String {
-        val raw = videoIdOrUrl.trim()
+        val raw = videoIdOrUrl.trim().takeIf { isValidYtId(it) || (it.startsWith("http") && !it.contains("dz_")) }.orEmpty()
         if (raw.startsWith("http://") || raw.startsWith("https://")) return raw
         if (raw.startsWith("yt_")) {
             val id = raw.removePrefix("yt_")
@@ -71,6 +71,14 @@ object InAppStreamResolver {
     suspend fun resolveVideoStream(artist: String, title: String, videoIdOrUrl: String = ""): String? =
         resolveWithReason(null, artist, title, videoIdOrUrl, video = true).first
 
+    private val urlCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    private fun isValidYtId(raw: String): Boolean {
+        val v = raw.trim()
+        if (v.startsWith("dz_") || v.startsWith("it_") || v.startsWith("sp_") || v.startsWith("mb_")) return false
+        return Regex("^[A-Za-z0-9_-]{11}$").matches(v)
+    }
+
     private suspend fun resolveWithReason(
         context: Context?,
         artist: String,
@@ -78,13 +86,14 @@ object InAppStreamResolver {
         videoIdOrUrl: String,
         video: Boolean
     ): Pair<String?, String?> = withContext(Dispatchers.IO) {
-        val key = "${if (video) "v" else "a"}|${artist.lowercase().trim()}|${title.lowercase().trim()}|${videoIdOrUrl.trim()}"
+        val key = "${if (video) "v" else "a"}|${artist.lowercase().trim()}|${title.lowercase().trim()}|${videoIdOrUrl.trim().takeIf { isValidYtId(it) || (it.startsWith("http") && !it.contains("dz_")) }.orEmpty()}"
         val cache = if (video) videoCache else audioCache
         val now = System.currentTimeMillis()
         cache[key]?.let { if (it.expiresAtMs > now) return@withContext it.url to null }
 
         ensureInit(context)
         val target = buildTarget(artist, title, videoIdOrUrl)
+        val safeIdOrUrl = videoIdOrUrl.takeIf { isValidYtId(it) || (it.contains("youtube.com") && !it.contains("dz_")) || (it.contains("youtu.be/") && !it.contains("dz_")) }.orEmpty()
         val formatSpec = if (video) {
             "best[ext=mp4][vcodec!=none][acodec!=none]/best"
         } else {

@@ -576,7 +576,7 @@ fun HomeScreen(
                 viewModel = viewModel,
                 onPlayOnline = { item, video -> activeStream = item to video }
             )
-                SpotifyFreeAccountShelf(onSelectTrack = { t -> activeStream = t })
+                SpotifyFreeAccountShelf(onSelectTrack = { t -> activeStream = t to false })
             Spacer(Modifier.height(14.dp))
             EventMixBuilderCard(viewModel = viewModel)
             Spacer(Modifier.height(18.dp))

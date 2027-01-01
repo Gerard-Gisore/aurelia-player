@@ -205,7 +205,7 @@ object YtDlpDownloadManager {
             var target = task.url
             for (attempt in 0..1) {
                 try {
-                    execute(id, buildRequest(app, prefs, target, dir, done, archive).also { request ->
+                    execute(id, buildRequest(app, prefs, target, dir, done, archive, skipYtThumb = coverFile != null).also { request ->
                         tags.forEach { (field, value) ->
                             // The empty placeholder makes yt-dlp read the value as text, not as a field name.
                             val text = value.replace("\\", "").replace("%", "%%").replace(":", "\\:")
@@ -244,12 +244,12 @@ object YtDlpDownloadManager {
                     val isMp3 = it.extension.equals("mp3", ignoreCase = true)
                     val cmd = if (isMp3) {
                         arrayOf("-y", "-i", it.absolutePath, "-i", cf.absolutePath,
-                            "-map", "0:0", "-map", "1:0", "-c", "copy", "-id3v2_version", "3",
+                            "-map", "0:a:0", "-map", "1:v:0", "-c", "copy", "-id3v2_version", "3",
                             "-metadata:s:v", "title=Album cover", "-metadata:s:v", "comment=Cover (front)",
                             tmp.absolutePath)
                     } else {
                         arrayOf("-y", "-i", it.absolutePath, "-i", cf.absolutePath,
-                            "-map", "0:a", "-map", "1:v", "-c:a", "copy", "-c:v", "mjpeg",
+                            "-map", "0:a:0", "-map", "1:v:0", "-c:a", "copy", "-c:v", "copy",
                             "-disposition:v:0", "attached_pic", tmp.absolutePath)
                     }
                     val ok = runCatching {
@@ -367,9 +367,9 @@ object YtDlpDownloadManager {
             ).forEach { addCommands(listOf("--parse-metadata", it)) }
         }
         if (prefs.thumbnail) {
-            addOption("--embed-thumbnail")
-            addOption("--convert-thumbnails", "png")
-            addOption("--ppa", "ThumbnailsConvertor+ffmpeg_o:-c:v png -vf crop=\"'min(iw,ih)':'min(iw,ih)'\"")
+            if (!skipYtThumb) addOption("--embed-thumbnail")
+            if (!skipYtThumb) addOption("--convert-thumbnails", "png")
+            if (!skipYtThumb) addOption("--ppa", "ThumbnailsConvertor+ffmpeg_o:-c:v png -vf crop=\"'min(iw,ih)':'min(iw,ih)'\"")
         }
         if (prefs.useArchive) addOption("--download-archive", archive.absolutePath)
         cookiesFile(app).takeIf { it.exists() }?.let { addOption("--cookies", it.absolutePath) }

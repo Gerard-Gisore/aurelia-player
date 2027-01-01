@@ -85,6 +85,7 @@ class AureliaPlaybackService : MediaSessionService() {
 
     private var mediaSession: MediaSession? = null
     private lateinit var player: ExoPlayer
+    private var smartPlaybackGuard: AureliaSmartPlaybackGuard? = null
 
     private var favorites: Set<Long> = emptySet()
     private var watching = false
@@ -155,6 +156,7 @@ class AureliaPlaybackService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
+        smartPlaybackGuard = AureliaSmartPlaybackGuard(applicationContext, player).also { it.start() }
 
         // Install crash recorder once per process so recreating the service never chains handlers.
         val diag = getSharedPreferences("aurelia_diag", MODE_PRIVATE)
@@ -616,6 +618,8 @@ class AureliaPlaybackService : MediaSessionService() {
             runCatching { release() }
             mediaSession = null
         }
+        smartPlaybackGuard?.stop()
+        smartPlaybackGuard = null
         super.onDestroy()
     }
 }
